@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Sahayak · Plant Floor Voice Agent</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -10,7 +10,7 @@
 <header>
   <div class="brand">
     <span class="logo">SAHAYAK</span>
-    <span class="sub">plant floor voice agent · Track 1 prototype</span>
+    <span class="sub">plant floor voice agent</span>
   </div>
   <div class="hud">
     <div class="hud-item"><span class="hud-label">latency</span><span id="hud-lat" class="hud-val">–</span></div>
@@ -24,14 +24,26 @@
   <div id="feed" aria-live="polite"></div>
 </main>
 
-<footer>
-  <div id="dbg" class="dbgline">&nbsp;</div>
-  <div id="mic-meter"><div id="mic-meter-fill"></div></div>
-  <div class="controls">
-    <button id="btn-mic" class="btn big">Start mic</button>
-    <button id="btn-noise" class="btn">Plant noise: off</button>
+<section id="stage">
+  <div class="stage-row">
+    <div id="orb" class="orb gray"><div class="orb-core"></div></div>
+    <div class="stage-text">
+      <div id="state-label">Connecting…</div>
+      <div id="state-hint">setting up the voice session</div>
+    </div>
   </div>
-  <div class="hint">Hinglish, Hindi, Tamil or English. Speak, interrupt anytime. <a href="/dashboard" target="_blank">Open ops dashboard</a></div>
+  <div id="mic-meter"><div id="mic-meter-fill"></div></div>
+</section>
+
+<footer>
+  <div class="controls">
+    <button id="btn-mic" class="btn big" disabled>Connecting…</button>
+    <button id="btn-noise" class="btn">Noise</button>
+  </div>
+  <div class="hintrow">
+    <span class="hint">Hinglish / Hindi / Tamil / English · <a href="/dashboard" target="_blank">ops dashboard</a></span>
+  </div>
+  <div id="dbg" class="dbgline">&nbsp;</div>
 </footer>
 
 <script src="/static/app.js"></script>
