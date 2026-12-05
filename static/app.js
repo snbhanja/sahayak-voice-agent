@@ -53,29 +53,57 @@ function send(obj) {
   }
 }
 
-/* ---------- playback queue (24 kHz PCM16) ---------- */
+/* ---------- playback queue (model audio is 24 kHz PCM16) ---------- */
 let nextTime = 0;
+function ensurePlayCtx() {
+  if (!playCtx) {
+    playCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (playCtx.state === "suspended") playCtx.resume().catch(() => {});
+  return playCtx;
+}
 function playChunk(b64) {
+  const ctx = ensurePlayCtx();
   const raw = atob(b64);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   const ints = new Int16Array(bytes.buffer);
-  const buf = playCtx.createBuffer(1, ints.length, 24000);
-  const ch = buf.getChannelData(0);
-  for (let i = 0; i < ints.length; i++) ch[i] = ints[i] / 32768;
-  const src = playCtx.createBufferSource();
+  // model audio is 24k; the context may run at 44.1k/48k (iOS). Resample.
+  const srcRate = 24000;
+  const dstRate = ctx.sampleRate;
+  let samples;
+  if (srcRate === dstRate) {
+    samples = new Float32Array(ints.length);
+    for (let i = 0; i < ints.length; i++) samples[i] = ints[i] / 32768;
+  } else {
+    const ratio = srcRate / dstRate;
+    const n = Math.floor(ints.length / ratio);
+    samples = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const pos = i * ratio;
+      const i0 = Math.floor(pos);
+      const frac = pos - i0;
+      const a = ints[i0] / 32768;
+      const b = ints[i0 + 1 < ints.length ? i0 + 1 : i0] / 32768;
+      samples[i] = a + (b - a) * frac;
+    }
+  }
+  const buf = ctx.createBuffer(1, samples.length, dstRate);
+  buf.getChannelData(0).set(samples);
+  const src = ctx.createBufferSource();
   src.buffer = buf;
-  src.connect(playCtx.destination);
-  const now = playCtx.currentTime;
+  src.connect(ctx.destination);
+  const now = ctx.currentTime;
   if (nextTime < now) nextTime = now;
   src.start(nextTime);
   nextTime += buf.duration;
 }
 function flushPlayback() { nextTime = playCtx ? playCtx.currentTime : 0; }
 
-/* ---------- mic capture with adaptive energy gate + activity signaling ---------- */
+/* ---------- mic capture: Safari/iOS safe + adaptive gate + activity signaling ---------- */
 const ABS_MIN_GATE = 0.0025;   // never gate below this
-const FLOOR_MULT = 1.8;        // speech must be this much above ambient
+const FLOOR_MULT = 1.8;       // speech must be this much above ambient
+const ABS_SPEECH_FLOOR = 0.012; // safety: this loud counts as speech even if adaptation fails
 const END_DEBOUNCE_MS = 350;   // pause tolerance before the turn is ended
 const PREROLL_FRAMES = 5;      // ~320 ms kept before speech starts
 
@@ -83,24 +111,56 @@ let lastSpoke = 0;
 let noiseFloor = 0.0025;       // rolling ambient estimate
 let preroll = [];              // ring of recent quiet frames
 let wasSpeaking = false;
-let diagShown = 0;
 let endTimer = null;           // debounced activity end
 let framesSeen = 0;
+let framesSent = 0;
+let dbgTimer = 0;
 
 function sendActivity(state) {
   send({ type: "activity", state });
 }
 
+/* linear resample Float32 @ srcRate -> Float32 @ 16000 */
+function resampleTo16k(inp, srcRate) {
+  if (srcRate === 16000) return inp;
+  const ratio = srcRate / 16000;
+  const n = Math.floor(inp.length / ratio);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const frac = pos - i0;
+    const a = inp[i0];
+    const b = inp[i0 + 1 < inp.length ? i0 + 1 : i0];
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+function updateDbg(speaking, gate, rms) {
+  const now = performance.now();
+  if (now - dbgTimer < 400) return;  // throttle to ~2.5 fps
+  dbgTimer = now;
+  const d = document.getElementById("dbg");
+  if (d) {
+    d.textContent =
+      `ctx ${captureCtx ? captureCtx.sampleRate : "?"}Hz · ambient ${noiseFloor.toFixed(4)} · ` +
+      `gate ${gate.toFixed(4)} · level ${rms.toFixed(4)} · frames ${framesSeen}/${framesSent}` +
+      (speaking ? " · SPEAKING" : "");
+  }
+}
+
 function startMic() {
+  // Safari/iOS: the AudioContext must be created and resumed synchronously
+  // inside the click gesture, BEFORE awaiting getUserMedia.
+  captureCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (captureCtx.state === "suspended") captureCtx.resume().catch(() => {});
+
   navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   }).then((stream) => {
     mediaStream = stream;
-    captureCtx = new AudioContext({ sampleRate: 16000 });
-    playCtx = playCtx || new AudioContext({ sampleRate: 24000 });
-    // some browsers create contexts suspended; the click must unlock them
-    if (playCtx.state === "suspended") playCtx.resume().catch(() => {});
-    if (captureCtx.state === "suspended") captureCtx.resume().catch(() => {});
+    const ctxRate = captureCtx.sampleRate;  // may NOT be 16000 on iOS; handled in sendAudioFrame
     const src = captureCtx.createMediaStreamSource(stream);
     proc = captureCtx.createScriptProcessor(1024, 1, 1);
     proc.onaudioprocess = (ev) => {
@@ -118,30 +178,32 @@ function startMic() {
         noiseFloor = 0.99 * noiseFloor + 0.01 * rms;
       }
       const gate = Math.max(ABS_MIN_GATE, noiseFloor * FLOOR_MULT);
-      const speaking = rms > gate;
+      const speaking = rms > gate || rms > ABS_SPEECH_FLOOR;
+      updateDbg(speaking, gate, rms);
 
       if (framesSeen === 30) {
-        sysmsg("mic live · ambient level " + noiseFloor.toFixed(4) +
-               ", speech gate " + gate.toFixed(4) + " · speak now");
+        sysmsg("mic live · ambient " + noiseFloor.toFixed(4) +
+               ", gate " + gate.toFixed(4) + " · speak now");
+      }
+      if (framesSeen === 200 && framesSent === 0) {
+        sysmsg("still quiet · hold the phone closer and speak up", "interrupted");
       }
 
       if (speaking) {
         lastSpoke = performance.now();
         if (!wasSpeaking) {
           if (endTimer) { clearTimeout(endTimer); endTimer = null; }
-          // flush preroll so word onsets are not clipped
-          for (const frame of preroll) sendAudioFrame(frame);
+          for (const frame of preroll) sendAudioFrame(frame, ctxRate);
           preroll = [];
           wasSpeaking = true;
-          sendActivity("start");   // opens a user activity; interrupts model if talking
-          sysmsg("listening: level " + rms.toFixed(4) + " > gate " + gate.toFixed(4));
+          sendActivity("start");   // opens user activity; interrupts model if talking
+          sysmsg("listening: level " + rms.toFixed(4));
         }
-        sendAudioFrame(inp);
+        sendAudioFrame(inp, ctxRate);
       } else {
         if (wasSpeaking) {
           wasSpeaking = false;
           preroll = [];
-          // debounce the end so a mid-sentence breath does not end the turn
           endTimer = setTimeout(() => {
             endTimer = null;
             sendActivity("end");
@@ -153,19 +215,34 @@ function startMic() {
       }
     };
     src.connect(proc);
-    proc.connect(captureCtx.createGain()); // needs a destination to run
+    // Safari/iOS: onaudioprocess ONLY fires when the graph reaches destination.
+    // Route through a zero-gain node so nothing is audible but the graph is live.
+    const mute = captureCtx.createGain();
+    mute.gain.value = 0;
+    proc.connect(mute);
+    mute.connect(captureCtx.destination);
+
     micOn = true;
     btnMic.textContent = "Stop mic";
     btnMic.classList.add("live");
+    sysmsg("mic live · initializing (" + ctxRate + "Hz)");
+    // if no frames arrive at all, the browser is blocking the mic graph
+    setTimeout(() => {
+      if (micOn && framesSeen === 0) {
+        sysmsg("ERROR: no audio frames from mic. Try Chrome on a laptop, or reload the page.", "interrupted");
+      }
+    }, 2500);
   }).catch((err) => sysmsg("mic error: " + err.message));
 }
 
-function sendAudioFrame(inp) {
-  const s16 = new Int16Array(inp.length);
-  for (let i = 0; i < inp.length; i++) {
-    const v = Math.max(-1, Math.min(1, inp[i]));
+function sendAudioFrame(inp, srcRate) {
+  const pcm = resampleTo16k(inp, srcRate || 16000);
+  const s16 = new Int16Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) {
+    const v = Math.max(-1, Math.min(1, pcm[i]));
     s16[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
+  framesSent++;
   send({ type: "audio", data: b64FromBytes(new Uint8Array(s16.buffer)) });
 }
 
@@ -177,6 +254,9 @@ function stopMic() {
   micOn = false;
   wasSpeaking = false;
   preroll = [];
+  framesSeen = 0;
+  framesSent = 0;
+  noiseFloor = 0.0025;
   btnMic.textContent = "Start mic";
   btnMic.classList.remove("live");
   meter.style.width = "0%";
@@ -194,8 +274,7 @@ function b64FromBytes(bytes) {
 /* ---------- plant noise toggle (brown noise, for testing/demos) ---------- */
 function toggleNoise() {
   if (!noiseOn) {
-    const ctx = playCtx || new AudioContext({ sampleRate: 24000 });
-    playCtx = playCtx || ctx;
+    const ctx = ensurePlayCtx();
     const buf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
     const d = buf.getChannelData(0);
     let last = 0;

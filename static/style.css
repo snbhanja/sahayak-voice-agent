@@ -52,6 +52,7 @@ main { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: 
 .sysmsg.interrupted { color: var(--red); font-weight: 700; }
 
 footer { background: var(--panel); border-top: 1px solid #2a2f3d; padding: 10px 14px 16px; position: sticky; bottom: 0; }
+.dbgline { font-size: 10px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; margin-bottom: 6px; min-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mic-meter { height: 5px; background: #2a2f3d; border-radius: 3px; margin-bottom: 10px; overflow: hidden; }
 #mic-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--green), var(--amber), var(--red)); transition: width 80ms linear; }
 .controls { display: flex; gap: 10px; align-items: center; }
