@@ -24,6 +24,9 @@ async function tick() {
     cm.mttr && cm.mttr.avg_minutes ? cm.mttr.avg_minutes + " min" : "–";
   document.getElementById("c-kb").textContent = (cm.kb_entries || []).length;
   document.getElementById("c-sess").textContent = st.sessions_started ?? 0;
+  document.getElementById("c-tokens").textContent = (st.tokens_total ?? 0).toLocaleString("en-IN");
+  document.getElementById("c-held").textContent = st.writes_held ?? 0;
+  document.getElementById("c-recon").textContent = st.reconnects ?? 0;
 
   // work orders
   const woBody = document.querySelector("#t-wo tbody");
@@ -65,10 +68,22 @@ async function tick() {
   ev.innerHTML = (s.events || []).slice().reverse().map((e) => {
     const p = e.payload || {};
     let detail = "";
-    if (e.type === "action") detail = `${p.tool}: ${JSON.stringify(p.result).slice(0, 90)}`;
+    if (e.type === "action") detail = p.held
+      ? `${p.tool} HELD: waiting for the technician's yes`
+      : `${p.tool}: ${p.result && p.result.message ? p.result.message : JSON.stringify(p.result).slice(0, 90)}`;
+    else if (e.type === "tool_call") detail = `${p.name} (${p.since_turn_end_ms ?? 0} ms after the question ended)`;
+    else if (e.type === "tool_result") detail = `${p.name} ${p.status} in ${p.ms} ms`;
     else if (e.type === "citations") detail = "query: " + (p.query || "");
-    else if (e.type === "user_said") detail = '"' + (p.text || "") + '"';
-    else if (e.type === "latency") detail = p.first_audio_ms + " ms";
+    else if (e.type === "user_said") detail = (p.echo ? "ECHO of Sahayak: " : "") + '"' + (p.text || "") + '"';
+    else if (e.type === "echo_detected") detail = "Sahayak heard her own voice. Use earbuds or lower the volume";
+    else if (e.type === "barge_in") detail = "technician interrupted, Sahayak stopped";
+    else if (e.type === "latency") detail = p.first_audio_ms + " ms to first audio";
+    else if (e.type === "turn_complete") detail = `${p.usage ? p.usage.total : 0} tokens this session`;
+    else if (e.type === "rag_search") detail = `"${p.query || ""}" top score ${Number(p.top || 0).toFixed(2)} in ${p.ms} ms`;
+    else if (e.type === "reconnect") detail = `link dropped (${p.reason || ""}), restoring in ${p.delay_s}s`;
+    else if (e.type === "session_rotate") detail = "server asked to rotate, reconnecting with the saved session";
+    else if (e.type === "session_ended") detail = `${p.tokens || 0} tokens, ${p.reconnects || 0} reconnects`;
+    else if (e.type === "model_fallback") detail = `could not use ${p.model}: ${p.error || ""}`;
     else if (e.type === "audio_frames") detail = `${p.frames} frames (~${p.seconds}s of mic audio received)`;
     else if (e.type === "audio_summary") detail = `${p.frames} frames / ${p.seconds}s total`;
     else if (e.type === "activity") detail = p.state === "start" ? "user started speaking" : "turn ended, processing";
@@ -89,7 +104,7 @@ async function tick() {
   ).join("");
 
   document.getElementById("sub").textContent =
-    `auth: ${s.auth_mode} · model: ${s.model || ""} · auto refresh 1s`;
+    `auth: ${s.auth_mode} · model: ${s.model || ""} · region ${s.location || ""} · auto refresh 1s`;
 }
 
 async function resolveWO(id) {

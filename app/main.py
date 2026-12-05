@@ -1,11 +1,19 @@
-"""FastAPI server: voice WebSocket relay + static UI + dashboard API."""
+"""FastAPI server: voice WebSocket relay + static UI + dashboard API.
+
+Browser -> server:   binary WebSocket frames are raw 16 kHz PCM16 mono mic
+                     audio; text frames are JSON control messages.
+Server -> browser:   binary frames are raw 24 kHz PCM16 Sahayak audio;
+                     text frames are JSON events (transcripts, tool calls, ...).
+"""
 import asyncio
 import base64
+import json
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -13,7 +21,6 @@ from . import cmms, config, rag
 from .live import LiveAgent
 from .state import bus, stats
 
-app = FastAPI(title="Sahayak")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 # close a voice socket if the browser goes silent this long (client pings
@@ -22,11 +29,17 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 WS_IDLE_TIMEOUT_S = 30
 
 
-@app.on_event("startup")
-async def startup():
+@asynccontextmanager
+async def lifespan(app):
     cmms.init_db()
     rag.reload()
-    bus.emit("server_started", {"corpus": len(rag.corpus_list())})
+    # embed the corpus now, so the first spoken question does not wait for it
+    task = asyncio.create_task(rag.warmup())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Sahayak", lifespan=lifespan)
 
 
 @app.get("/")
@@ -40,14 +53,15 @@ async def dashboard():
 
 
 @app.get("/api/state")
-async def api_state():
-    """Everything the ops dashboard polls."""
+async def api_state(events: int = 40):
+    """Everything the ops dashboard polls. events: how many feed items to return."""
     return {
         "cmms": cmms.get_state(),
         "stats": stats.as_dict(),
-        "events": bus.recent(40),
+        "events": bus.recent(max(40, min(500, events))),
         "corpus": rag.corpus_list(),
         "model": config.LIVE_MODEL,
+        "location": config.VERTEX_LOCATION,
         "auth_mode": "vertexai" if config.USE_VERTEXAI else "api-key",
     }
 
@@ -75,35 +89,32 @@ async def voice_ws(ws: WebSocket):
     await ws.accept()
     session_id = uuid.uuid4().hex[:8]
     agent = LiveAgent(session_id)
-    frames = {"n": 0, "bytes": 0}
+    frames = {"n": 0, "bytes": 0, "t0": time.time()}
 
     async def safe_send(obj) -> bool:
         try:
-            await ws.send_json(obj)
+            if isinstance(obj, tuple):          # ("pcm", bytes) -> binary frame
+                await ws.send_bytes(obj[1])
+            else:
+                await ws.send_json(obj)
             return True
         except Exception:
             return False
 
-    await safe_send({"type": "status",
-                     "payload": {"state": "connecting",
-                                 "message": "connecting to Gemini, wait for ready"}})
+    async def send_status(state, message):
+        await safe_send({"type": "status", "payload": {"state": state, "message": message}})
+
+    await send_status("connecting", "connecting to Gemini, wait for ready")
     try:
         await agent.connect()
     except Exception as e:
         await safe_send({"type": "error",
                          "payload": {"message": f"live connect failed: {e}",
-                                     "hint": "check GEMINI_API_KEY or Vertex settings"}})
+                                     "hint": "check the Vertex settings or GEMINI_API_KEY"}})
         try:
             await ws.close()
         except Exception:
             pass
-        return
-
-    if not await safe_send({"type": "session_ready",
-                            "payload": {"model": agent.model_used,
-                                        "voice": config.VOICE_NAME,
-                                        "session": session_id}}):
-        await agent.close()  # browser gone during connect, no leak
         return
 
     async def pump_out():
@@ -112,6 +123,30 @@ async def voice_ws(ws: WebSocket):
             item = await agent.out_q.get()
             if not await safe_send(item):
                 return  # socket gone, stop pumping
+
+    async def on_audio(raw: bytes):
+        frames["n"] += 1
+        frames["bytes"] += len(raw)
+        if frames["n"] % 100 == 0:  # about every 2 s, proof that audio flows
+            secs = frames["bytes"] / 2 / 16000
+            bus.emit("audio_frames",
+                     {"frames": frames["n"], "seconds": round(secs, 1),
+                      "kbps": round(frames["bytes"] * 8 / 1000 /
+                                    max(0.001, time.time() - frames["t0"]), 1)},
+                     session=session_id)
+        await agent.send_audio(raw)
+
+    async def handle_control(msg: dict):
+        mtype = msg.get("type")
+        if mtype == "activity":
+            await agent.send_activity(msg.get("state", ""))
+        elif mtype == "text":
+            if msg.get("text"):
+                await agent.send_text(str(msg["text"])[:500])
+        elif mtype == "audio" and msg.get("data"):
+            await on_audio(base64.b64decode(msg["data"]))   # legacy base64 path
+        elif mtype == "ping":
+            await safe_send({"type": "pong"})
 
     last_seen = {"t": time.time()}
 
@@ -130,28 +165,32 @@ async def voice_ws(ws: WebSocket):
                 return
 
     async def read_in():
-        """Browser frames in. JSON: {"type":"audio","data":"<b64 pcm16 16k>"}."""
+        """Browser frames in. Binary = mic PCM. Text = JSON control message."""
         while True:
-            msg = await ws.receive_json()
+            m = await ws.receive()
+            if m["type"] == "websocket.disconnect":
+                break
             last_seen["t"] = time.time()
-            mtype = msg.get("type")
-            if mtype == "audio" and msg.get("data"):
-                raw = base64.b64decode(msg["data"])
-                frames["n"] += 1
-                frames["bytes"] += len(raw)
-                if frames["n"] % 100 == 0:  # ~6 s of audio, proof audio flows
-                    bus.emit("audio_frames",
-                             {"frames": frames["n"],
-                              "seconds": round(frames["n"] * 64 / 1000, 1)},
-                             session=session_id)
-                await agent.send_audio(raw)
-            elif mtype == "activity":
-                await agent.send_activity(msg.get("state", ""))
-            elif mtype == "ping":
-                await safe_send({"type": "pong"})
+            data = m.get("bytes")
+            if data:
+                await on_audio(data)
+            elif m.get("text"):
+                try:
+                    await handle_control(json.loads(m["text"]))
+                except Exception as e:
+                    await safe_send({"type": "error",
+                                     "payload": {"message": f"bad control message: {e}"}})
+
+    if not await safe_send({"type": "session_ready",
+                            "payload": {"model": agent.model_used,
+                                        "voice": config.VOICE_NAME,
+                                        "location": config.VERTEX_LOCATION,
+                                        "session": session_id}}):
+        await agent.close()  # browser gone during connect, no leak
+        return
 
     pump_task = asyncio.create_task(pump_out())
-    receive_task = asyncio.create_task(agent.receive_loop())
+    receive_task = asyncio.create_task(agent.run())
     watchdog_task = asyncio.create_task(watchdog())
     try:
         await read_in()
@@ -163,10 +202,12 @@ async def voice_ws(ws: WebSocket):
         watchdog_task.cancel()
         bus.emit("audio_summary",
                  {"frames": frames["n"], "bytes": frames["bytes"],
-                  "seconds": round(frames["n"] * 64 / 1000, 1)},
+                  "seconds": round(frames["bytes"] / 2 / 16000, 1)},
                  session=session_id)
         await agent.close()
-        bus.emit("session_ended", {}, session=session_id)
+        bus.emit("session_ended", {"tokens": agent.usage["total"],
+                                   "reconnects": agent.reconnects},
+                 session=session_id)
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

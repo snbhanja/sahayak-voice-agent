@@ -114,6 +114,19 @@ def resolve_work_order(work_order_id, note=""):
             "mttr_minutes": mttr, "note": note or "closed after fix verified"}
 
 
+def list_work_orders(machine_id=""):
+    """Open work orders, newest first, optionally for one machine."""
+    conn = _connect()
+    q = "SELECT * FROM work_orders WHERE status='open'"
+    params = ()
+    if (machine_id or "").strip():
+        q += " AND lower(machine_id) LIKE ?"
+        params = ("%" + machine_id.strip().lower() + "%",)
+    q += " ORDER BY id DESC LIMIT 20"
+    with conn:
+        return [dict(r) for r in conn.execute(q, params)]
+
+
 def check_inventory(part_name):
     conn = _connect()
     q = (part_name or "").strip().lower()

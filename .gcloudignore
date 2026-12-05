@@ -1,0 +1,15 @@
+# Never upload these when deploying with "gcloud run deploy --source ."
+.git
+.gitignore
+.venv
+.env
+.keys
+keys
+data
+tests
+scripts/__pycache__
+**/__pycache__
+*.pyc
+*.log
+.DS_Store
+submission

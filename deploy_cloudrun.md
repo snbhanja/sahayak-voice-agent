@@ -1,62 +1,85 @@
 # Deploy Sahayak to Cloud Run
 
-Two safe paths. Both use YOUR hackathon Google account. Neither touches any gcloud
-configuration that already exists on your machine, because we create a separate named
-configuration first.
+Everything runs in **Google Cloud Shell**, so nothing on your laptop is touched.
+Cloud Shell already has the gcloud tool and is signed in with your hackathon
+Google account.
 
-## Path A: deploy from this machine (separate gcloud config)
+## 0. Get the code into Cloud Shell
 
-gcloud supports multiple named configurations side by side. The client configs on this
-machine stay untouched; we just add one new config for the hackathon.
+After the repo is on GitHub:
 
 ```bash
-# 1. create an isolated configuration for the hackathon
-gcloud config configurations create hack2skill
-gcloud auth login                      # sign in with YOUR hackathon Google account
-gcloud config set project YOUR_PROJECT_ID
-gcloud auth application-default login  # browser opens again, same account
-
-# 2. enable what Cloud Run needs (one time, about a minute)
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
-  aiplatform.googleapis.com artifactregistry.googleapis.com
-
-# 3. deploy from the repo root (Dockerfile is picked up automatically)
+git clone https://github.com/YOUR-USER-NAME/sahayak.git
 cd sahayak
+```
+
+No GitHub yet? In Cloud Shell click the three-dot menu, choose **Upload**, pick
+the project folder, then `cd sahayak`.
+
+## 1. Select the project and enable the APIs (one time)
+
+```bash
+gcloud config set project sahayak-hack-123
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com aiplatform.googleapis.com
+```
+
+## 2. Let the Cloud Run service account use Vertex AI (one time)
+
+On Cloud Run the app signs in with the project's default compute service
+account. It needs the Vertex AI user role for the Live API and embeddings.
+
+```bash
+PROJECT_NUMBER=$(gcloud projects describe sahayak-hack-123 --format='value(projectNumber)')
+gcloud projects add-iam-policy-binding sahayak-hack-123 \
+  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role="roles/aiplatform.user"
+```
+
+## 3. Deploy
+
+Run this from the repo folder (where the Dockerfile is):
+
+```bash
 gcloud run deploy sahayak \
   --source . \
   --region asia-south1 \
   --allow-unauthenticated \
-  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,LIVE_MODEL=gemini-3.8-live,VOICE_NAME=Aoede
+  --timeout 3600 \
+  --max-instances 3 \
+  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=sahayak-hack-123,GOOGLE_CLOUD_LOCATION=asia-south1,LIVE_MODEL=gemini-3.8-live
 ```
 
-To go back to your other configurations later: `gcloud config configurations list` then
-`gcloud config configurations activate <name>`.
+What each setting is for:
 
-## Path B: deploy from your laptop
+| Setting | Why |
+|---|---|
+| `--region asia-south1` | Mumbai. Close to users in India, and it serves gemini-3.8-live. We measured about half the delay of us-central1. |
+| `--timeout 3600` | A voice session is one open WebSocket request. The default timeout is 5 minutes, which would cut a call. 3600 seconds is the maximum. |
+| `--allow-unauthenticated` | Judges can open the link without signing in. |
+| `--max-instances 3` | Keeps costs inside the hackathon credits. One instance serves many sessions. |
+| env `GOOGLE_CLOUD_LOCATION=asia-south1` | The Live API must use a regional endpoint, never "global". |
 
-Same commands, run in the cloned repo folder on your laptop. Useful if you prefer to
-keep this machine clean.
+Do not switch on HTTP/2 end to end for this service. It breaks WebSockets.
 
-## Grant Vertex AI access to the service account
+## 4. Check it
 
-The Cloud Run service account needs Vertex AI permissions for the Live API and embeddings:
+1. Open the printed URL. Press **Start mic** and ask: "Line 3 par E-217 error aa
+   gaya, kya karna hai?"
+2. `https://YOUR-URL/api/state` must show `"location": "asia-south1"`.
+3. Logs: `gcloud run services logs read sahayak --region asia-south1 --limit 50`
+
+## 5. Update after a change
 
 ```bash
-gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
-  --member="serviceAccount:$(gcloud projects describe YOUR_PROJECT_ID \
-    --format='value(projectNumber)')-compute@developer.gserviceaccount.com" \
-  --role="roles/aiplatform.user"
+git pull            # or upload again
+gcloud run deploy sahayak --source . --region asia-south1   # settings are remembered
 ```
 
-## First deploy checklist
+## Notes
 
-1. Open the printed URL. Voice UI loads, dot turns green after you press Start mic.
-2. If connect fails, check the error chip in the feed: it names the missing setting.
-3. Run the probe from Cloud Shell to confirm the live model name in your region:
-   `python3 scripts/probe_models.py` with the same env vars.
-4. Update LIVE_MODEL from the probe result and redeploy (step 3 of Path A).
-
-## Costs
-
-The Live API (audio in and audio out), embeddings and Cloud Run are all covered by the
-hackathon credits. A demo day of testing costs a few dollars at most.
+- No API key and no service account key are used on Cloud Run. The `.env` file
+  and the key file are never uploaded (see `.gcloudignore`).
+- The mock CMMS and the search cache live in the container's memory, so they
+  reset when Cloud Run restarts the instance. That is fine for the demo.
+- If the page shows "live connect failed", run step 2 again. It is almost
+  always the missing Vertex AI role.

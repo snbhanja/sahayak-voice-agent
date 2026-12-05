@@ -10,6 +10,10 @@ class Stats:
     tool_ms: deque = field(default_factory=lambda: deque(maxlen=100))
     barge_ins: int = 0
     sessions_started: int = 0
+    tokens_total: int = 0        # Live API tokens, all sessions
+    writes_held: int = 0         # write actions blocked until the technician says yes
+    echoes: int = 0              # Sahayak's own voice heard by the mic
+    reconnects: int = 0          # Live sessions restored after a drop
 
     def record_first_audio(self, ms: float):
         self.first_audio_ms.append(ms)
@@ -19,6 +23,9 @@ class Stats:
 
     def record_barge_in(self):
         self.barge_ins += 1
+
+    def add_tokens(self, n: int):
+        self.tokens_total += max(0, int(n or 0))
 
     def as_dict(self):
         def med(d):
@@ -34,6 +41,10 @@ class Stats:
             "tool_ms_median": med(self.tool_ms),
             "barge_ins": self.barge_ins,
             "sessions_started": self.sessions_started,
+            "tokens_total": self.tokens_total,
+            "writes_held": self.writes_held,
+            "echoes": self.echoes,
+            "reconnects": self.reconnects,
         }
 
 

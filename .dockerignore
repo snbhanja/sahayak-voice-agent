@@ -1,0 +1,11 @@
+# Keep the image small, and keep secrets and local data out of it.
+.git
+.venv
+.env
+data
+tests
+submission
+**/__pycache__
+*.pyc
+*.log
+.DS_Store
