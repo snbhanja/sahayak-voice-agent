@@ -26,13 +26,14 @@ VERTEX_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
 VERTEX_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
 
 # --- Live model ---
-LIVE_MODEL = os.getenv("LIVE_MODEL", "gemini-live-2.5-flash-preview").strip()
+LIVE_MODEL = os.getenv("LIVE_MODEL", "gemini-3.8-live").strip()
 LIVE_MODEL_CANDIDATES = [
     m.strip()
     for m in os.getenv(
         "LIVE_MODEL_CANDIDATES",
-        "gemini-live-2.5-flash-preview,"
-        "gemini-2.5-flash-preview-native-audio-dialog,"
+        "gemini-3.8-live,"
+        "gemini-live-2.5-flash-native-audio,"
+        "gemini-live-2.5-flash,"
         "gemini-2.0-flash-live-001",
     ).split(",")
     if m.strip()

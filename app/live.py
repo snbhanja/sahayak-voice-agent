@@ -60,8 +60,8 @@ class LiveAgent:
                     )
                 )
             ),
-            input_audio_transcription=types.InputAudioTranscription(),
-            output_audio_transcription=types.OutputAudioTranscription(),
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
             session_resumption=types.SessionResumptionConfig(
                 handle=self.resumption_handle
             ) if self.resumption_handle else None,

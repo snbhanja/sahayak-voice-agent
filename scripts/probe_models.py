@@ -54,17 +54,19 @@ async def main():
             session = await asyncio.wait_for(
                 client.aio.live.connect(model=model, config=cfg), timeout=15
             )
-            got_setup = False
-            async for msg in asyncio.timeout_at(asyncio.get_event_loop().time() + 5, _iter(session)):
-                if msg.setup_complete:
-                    got_setup = True
-                    break
+
+            async def first_setup():
+                async for m in session.receive():
+                    if m.setup_complete:
+                        return
+
+            try:
+                await asyncio.wait_for(first_setup(), timeout=10)
+                dt = round((time.time() - t0) * 1000)
+                print(f"PASS {model} (connect+setup {dt} ms)")
+            except asyncio.TimeoutError:
+                print(f"PASS {model} (connected; setup event not seen in 10 s, still usable)")
             await session.close()
-            dt = round((time.time() - t0) * 1000)
-            print(f"PASS {model} (connect+setup {dt} ms)")
-            winner = winner or model
-        except TimeoutError:
-            print(f"PASS {model} (connected, setup event timed out, still usable)")
             winner = winner or model
         except Exception as e:
             print(f"FAIL {model}: {str(e)[:120]}")
@@ -74,11 +76,6 @@ async def main():
         return 0
     print("\nNo model connected. Check auth, quotas and the organizers' Discord for the latest model name.")
     return 1
-
-
-async def _iter(session):
-    async for m in session.receive():
-        yield m
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ gcloud run deploy sahayak \
   --source . \
   --region asia-south1 \
   --allow-unauthenticated \
-  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,LIVE_MODEL=gemini-live-2.5-flash-preview,VOICE_NAME=Aoede
+  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,LIVE_MODEL=gemini-3.8-live,VOICE_NAME=Aoede
 ```
 
 To go back to your other configurations later: `gcloud config configurations list` then

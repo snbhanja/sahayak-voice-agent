@@ -37,9 +37,11 @@ scripts/        probe_models.py: finds the live model that works with your auth
 ## Run locally
 
 ```bash
+python3 -m venv .venv            # isolated env: latest SDKs, no conflicts with other projects
+source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env      # add your GEMINI_API_KEY from aistudio.google.com/apikey
-python3 scripts/probe_models.py   # confirms auth + model, tells you what to set
+python scripts/probe_models.py    # confirms auth + model, tells you what to set
 uvicorn app.main:app --port 8080
 ```
 
