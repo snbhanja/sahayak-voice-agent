@@ -224,6 +224,15 @@ function stopMic() {
   setState("micoff");
 }
 
+function b64FromBytes(bytes) {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
 function sendAudioFrame(inp, srcRate) {
   const pcm = resampleTo16k(inp, srcRate || 16000);
   const s16 = new Int16Array(pcm.length);
