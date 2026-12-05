@@ -69,27 +69,42 @@ async def voice_ws(ws: WebSocket):
     await ws.accept()
     session_id = uuid.uuid4().hex[:8]
     agent = LiveAgent(session_id)
+    frames = {"n": 0, "bytes": 0}
+
+    async def safe_send(obj) -> bool:
+        try:
+            await ws.send_json(obj)
+            return True
+        except Exception:
+            return False
+
+    await safe_send({"type": "status",
+                     "payload": {"state": "connecting",
+                                 "message": "connecting to Gemini, wait for ready"}})
     try:
         await agent.connect()
     except Exception as e:
-        await ws.send_json({"type": "error",
-                            "payload": {"message": f"live connect failed: {e}",
-                                        "hint": "check GEMINI_API_KEY or Vertex settings"}})
-        await ws.close()
+        await safe_send({"type": "error",
+                         "payload": {"message": f"live connect failed: {e}",
+                                     "hint": "check GEMINI_API_KEY or Vertex settings"}})
+        try:
+            await ws.close()
+        except Exception:
+            pass
         return
 
-    await ws.send_json({"type": "session_ready",
-                        "payload": {"model": agent.model_used,
-                                    "voice": config.VOICE_NAME,
-                                    "session": session_id}})
+    if not await safe_send({"type": "session_ready",
+                            "payload": {"model": agent.model_used,
+                                        "voice": config.VOICE_NAME,
+                                        "session": session_id}}):
+        await agent.close()  # browser gone during connect, no leak
+        return
 
     async def pump_out():
         """Push agent events (audio, transcripts, tool calls) to the browser."""
         while not agent.closed:
             item = await agent.out_q.get()
-            try:
-                await ws.send_json(item)
-            except Exception:
+            if not await safe_send(item):
                 return  # socket gone, stop pumping
 
     async def read_in():
@@ -98,19 +113,30 @@ async def voice_ws(ws: WebSocket):
             msg = await ws.receive_json()
             if msg.get("type") == "audio" and msg.get("data"):
                 raw = base64.b64decode(msg["data"])
+                frames["n"] += 1
+                frames["bytes"] += len(raw)
+                if frames["n"] % 100 == 0:  # ~6 s of audio, proof audio flows
+                    bus.emit("audio_frames",
+                             {"frames": frames["n"],
+                              "seconds": round(frames["n"] * 64 / 1000, 1)},
+                             session=session_id)
                 await agent.send_audio(raw)
             elif msg.get("type") == "ping":
-                await ws.send_json({"type": "pong"})
+                await safe_send({"type": "pong"})
 
     pump_task = asyncio.create_task(pump_out())
     receive_task = asyncio.create_task(agent.receive_loop())
     try:
         await read_in()
-    except WebSocketDisconnect:
-        pass
+    except Exception:
+        pass  # normal disconnect, or flaky network drop
     finally:
         pump_task.cancel()
         receive_task.cancel()
+        bus.emit("audio_summary",
+                 {"frames": frames["n"], "bytes": frames["bytes"],
+                  "seconds": round(frames["n"] * 64 / 1000, 1)},
+                 session=session_id)
         await agent.close()
         bus.emit("session_ended", {}, session=session_id)
 

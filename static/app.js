@@ -8,18 +8,25 @@ const dot = document.getElementById("status-dot");
 const meter = document.getElementById("mic-meter-fill");
 
 let ws = null, wsReady = false;
+let sessionReady = false;
 let captureCtx = null, playCtx = null, proc = null, mediaStream = null;
 let noiseNode = null, noiseOn = false;
 let micOn = false;
 
 /* ---------- websocket ---------- */
+let wsRetryDelay = 2000;
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onopen = () => { wsReady = true; dot.className = "dot on"; };
+  ws.onopen = () => { wsReady = true; dot.className = "dot on"; wsRetryDelay = 2000; };
   ws.onclose = () => {
     wsReady = false; dot.className = "dot off";
-    setTimeout(connectWS, 2000);
+    sessionReady = false;
+    btnMic.disabled = true;
+    btnMic.textContent = "Reconnecting\u2026";
+    if (micOn) stopMic();
+    setTimeout(connectWS, wsRetryDelay);
+    wsRetryDelay = Math.min(wsRetryDelay * 2, 15000);
   };
   ws.onerror = () => sysmsg("websocket error (will retry)", "interrupted");
   ws.onmessage = (e) => {
@@ -55,15 +62,16 @@ function playChunk(b64) {
 function flushPlayback() { nextTime = playCtx ? playCtx.currentTime : 0; }
 
 /* ---------- mic capture with adaptive energy gate ---------- */
-const ABS_MIN_GATE = 0.004;    // never gate below this
-const FLOOR_MULT = 2.8;        // speech must be this much above ambient
+const ABS_MIN_GATE = 0.003;    // never gate below this
+const FLOOR_MULT = 2.2;        // speech must be this much above ambient
 const HANGOVER_MS = 700;      // trailing silence sent after speech stops
 const PREROLL_FRAMES = 4;      // ~256 ms kept before speech starts
 
 let lastSpoke = 0;
-let noiseFloor = 0.004;        // rolling ambient estimate
+let noiseFloor = 0.003;        // rolling ambient estimate
 let preroll = [];              // ring of recent quiet frames
 let wasSpeaking = false;
+let diagShown = false;
 
 function startMic() {
   navigator.mediaDevices.getUserMedia({
@@ -94,6 +102,10 @@ function startMic() {
       const speaking = rms > gate;
       const now = performance.now();
       if (speaking) lastSpoke = now;
+      if (speaking && !diagShown) {
+        diagShown = true;
+        sysmsg("speech detected, level " + rms.toFixed(4) + " vs gate " + gate.toFixed(4));
+      }
 
       if (speaking) {
         if (!wasSpeaking) {
@@ -269,8 +281,15 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 function handleMsg(m) {
   const p = m.payload || {};
   switch (m.type) {
+    case "status":
+      sysmsg(p.message || p.state || "status");
+      break;
     case "session_ready":
-      sysmsg("live session ready · model " + p.model + " · voice " + p.voice);
+      sessionReady = true;
+      btnMic.disabled = false;
+      btnMic.textContent = micOn ? "Stop mic" : "Start mic";
+      sysmsg("live session ready \u00b7 model " + p.model + " \u00b7 voice " + p.voice +
+             " \u00b7 now press Start mic and speak");
       break;
     case "audio":
       playChunk(p.data);
@@ -315,6 +334,10 @@ function handleMsg(m) {
       break;
     case "session_closed":
       dot.className = "dot off";
+      sessionReady = false;
+      btnMic.disabled = true;
+      btnMic.textContent = "Session ended, refreshing\u2026";
+      if (micOn) stopMic();
       sysmsg("session ended");
       break;
     case "error":
@@ -338,7 +361,12 @@ function pushLatency(ms) {
 }
 
 /* ---------- buttons ---------- */
-btnMic.onclick = () => { micOn ? stopMic() : startMic(); };
+btnMic.disabled = true;
+btnMic.textContent = "Connecting\u2026";
+btnMic.onclick = () => {
+  if (!sessionReady) { sysmsg("wait for the ready message first"); return; }
+  micOn ? stopMic() : startMic();
+};
 btnNoise.onclick = toggleNoise;
 setInterval(() => send({ type: "ping" }), 20000);
 window.onerror = (msg) => sysmsg("page error: " + msg, "interrupted");

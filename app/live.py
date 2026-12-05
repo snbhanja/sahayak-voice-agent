@@ -89,12 +89,15 @@ class LiveAgent:
         stats.sessions_started += 1
         bus.emit("session_started", {"model": self.model_used}, session=self.session_id)
 
-    async def send_audio(self, raw: bytes):
-        """16 kHz PCM16 mono from the browser."""
+    async def send_audio(self, raw: bytes) -> bool:
+        """16 kHz PCM16 mono from the browser. No-op if session not ready."""
+        if self.session is None or self.closed:
+            return False
         self.last_user_ts = time.time()
         await self.session.send_realtime_input(
             audio=types.Blob(mime_type="audio/pcm;rate=16000", data=raw)
         )
+        return True
 
     def _emit(self, type_, payload=None):
         self.out_q.put_nowait({"type": type_, "payload": payload or {}})
