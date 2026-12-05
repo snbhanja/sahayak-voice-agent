@@ -1,0 +1,97 @@
+/* Sahayak ops dashboard: polls /api/state every second. */
+"use strict";
+
+function fmtT(ts) {
+  return new Date(ts * 1000).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+async function tick() {
+  let s;
+  try { s = await (await fetch("/api/state")).json(); } catch { return; }
+  const st = s.stats || {};
+  const cm = s.cmms || {};
+
+  document.getElementById("c-lat").textContent =
+    st.first_audio_ms_last ? st.first_audio_ms_last + " ms" : "–";
+  document.getElementById("c-p50").textContent =
+    st.first_audio_ms_median ? st.first_audio_ms_median + " ms" : "–";
+  document.getElementById("c-barge").textContent = st.barge_ins ?? 0;
+  document.getElementById("c-faults").textContent = (cm.faults || []).length;
+  const wos = cm.work_orders || [];
+  document.getElementById("c-open").textContent = wos.filter((w) => w.status === "open").length;
+  document.getElementById("c-mttr").textContent =
+    cm.mttr && cm.mttr.avg_minutes ? cm.mttr.avg_minutes + " min" : "–";
+  document.getElementById("c-kb").textContent = (cm.kb_entries || []).length;
+  document.getElementById("c-sess").textContent = st.sessions_started ?? 0;
+
+  // work orders
+  const woBody = document.querySelector("#t-wo tbody");
+  woBody.innerHTML = (wos.length ? wos : []).map((w) => {
+    const mttr = w.resolved_at && w.created_at
+      ? Math.round((w.resolved_at - w.created_at) / 6) / 10 + " min" : "–";
+    const btn = w.status === "open"
+      ? `<button class="btn" onclick="resolveWO('${w.id}')">Resolve</button>` : "";
+    return `<tr class="${w.status}">
+      <td class="mono">${esc(w.id)}</td><td>${esc(w.machine_id || "")}</td>
+      <td>${esc(w.issue || "")}</td><td class="mono">${esc(w.part_id || "")}</td>
+      <td><span class="pill ${w.status}">${w.status}</span></td><td>${mttr}</td><td>${btn}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="7" class="sub">no work orders yet</td></tr>`;
+
+  // inventory
+  const invBody = document.querySelector("#t-inv tbody");
+  invBody.innerHTML = (cm.inventory || []).map((i) =>
+    `<tr class="${i.qty <= i.min_qty ? "low" : ""}">
+      <td class="mono">${esc(i.part_id)}</td><td>${esc(i.name)}</td>
+      <td class="qty">${i.qty}</td><td>${i.min_qty}</td><td>${esc(i.location)}</td>
+    </tr>`).join("");
+
+  // escalations
+  const escBody = document.querySelector("#t-esc tbody");
+  escBody.innerHTML = (cm.escalations || []).map((e) =>
+    `<tr><td class="mono">${esc(e.id)}</td><td>${esc(e.reason)}</td>
+     <td><span class="pill ${e.status === "pending" ? "pending" : "resolved"}">${esc(e.status)}</span></td></tr>`
+  ).join("") || `<tr><td colspan="3" class="sub">none</td></tr>`;
+
+  // kb entries
+  const kb = document.getElementById("kb-list");
+  kb.innerHTML = (cm.kb_entries || []).map((k) =>
+    `<div class="ev"><span class="t">${fmtT(k.created_at)}</span><b>${esc(k.title)}</b></div>`
+  ).join("") || `<span class="sub">none yet</span>`;
+
+  // events
+  const ev = document.getElementById("feed-events");
+  ev.innerHTML = (s.events || []).slice().reverse().map((e) => {
+    const p = e.payload || {};
+    let detail = "";
+    if (e.type === "action") detail = `${p.tool}: ${JSON.stringify(p.result).slice(0, 90)}`;
+    else if (e.type === "citations") detail = "query: " + (p.query || "");
+    else if (e.type === "latency") detail = p.first_audio_ms + " ms";
+    else if (e.type === "work_order") detail = (p.result || p).work_order_id || "";
+    else if (e.type === "escalation") detail = (p.result || p).escalation_id || "";
+    else if (e.type === "kb_entry") detail = (p.result || p).title || "";
+    else if (e.type === "session_started") detail = "model " + (p.model || "");
+    else if (e.type === "corpus_loaded") detail = `${p.chunks} chunks in ${p.files} files`;
+    else if (e.type === "rag_mode") detail = `mode ${p.mode}` + (p.model ? " (" + p.model + ")" : "");
+    return `<div class="ev"><span class="t">${fmtT(e.ts)}</span>
+      <span class="ev-type t-${e.type}">${e.type}</span>${esc(detail)}</div>`;
+  }).join("");
+
+  // corpus
+  const corpus = document.getElementById("corpus");
+  corpus.innerHTML = (s.corpus || []).map((c) =>
+    `<div class="ev"><b>${esc(c.doc_id)}</b> · ${esc(c.title)} · ${esc(c.language)}</div>`
+  ).join("");
+
+  document.getElementById("sub").textContent =
+    `auth: ${s.auth_mode} · model: ${s.model || ""} · auto refresh 1s`;
+}
+
+async function resolveWO(id) {
+  await fetch(`/api/work_orders/${id}/resolve`, { method: "POST" });
+  tick();
+}
+
+setInterval(tick, 1000);
+tick();

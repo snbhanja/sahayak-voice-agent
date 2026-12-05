@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Sahayak · Plant Floor Voice Agent</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">SAHAYAK</span>
+    <span class="sub">plant floor voice agent · Track 1 prototype</span>
+  </div>
+  <div class="hud">
+    <div class="hud-item"><span class="hud-label">latency</span><span id="hud-lat" class="hud-val">–</span></div>
+    <div class="hud-item"><span class="hud-label">p50</span><span id="hud-p50" class="hud-val">–</span></div>
+    <div class="hud-item"><span class="hud-label">barge-ins</span><span id="hud-barge" class="hud-val">0</span></div>
+    <div id="status-dot" class="dot off"></div>
+  </div>
+</header>
+
+<main>
+  <div id="feed" aria-live="polite"></div>
+</main>
+
+<footer>
+  <div id="mic-meter"><div id="mic-meter-fill"></div></div>
+  <div class="controls">
+    <button id="btn-mic" class="btn big">Start mic</button>
+    <button id="btn-noise" class="btn">Plant noise: off</button>
+  </div>
+  <div class="hint">Hinglish, Hindi, Tamil or English. Speak, interrupt anytime. <a href="/dashboard" target="_blank">Open ops dashboard</a></div>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

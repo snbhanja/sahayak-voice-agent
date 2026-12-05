@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sahayak · Ops Dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="dash">
+<h1>SAHAYAK · OPS DASHBOARD</h1>
+<div class="sub" id="sub">mock CMMS, live actions, latency and MTTR · auto refresh 1s</div>
+
+<div class="cards">
+  <div class="card"><div class="k">last voice response</div><div class="v" id="c-lat">–</div></div>
+  <div class="card"><div class="k">median latency</div><div class="v" id="c-p50">–</div></div>
+  <div class="card"><div class="k">barge-ins handled</div><div class="v" id="c-barge">0</div></div>
+  <div class="card"><div class="k">faults logged</div><div class="v" id="c-faults">0</div></div>
+  <div class="card"><div class="k">work orders open</div><div class="v" id="c-open">0</div></div>
+  <div class="card"><div class="k">avg MTTR</div><div class="v" id="c-mttr">–</div></div>
+  <div class="card"><div class="k">KB entries captured</div><div class="v" id="c-kb">0</div></div>
+  <div class="card"><div class="k">live sessions</div><div class="v" id="c-sess">0</div></div>
+</div>
+
+<div class="grid2">
+  <div>
+    <div class="panel">
+      <h2>Work orders (mock CMMS)</h2>
+      <table id="t-wo"><thead><tr>
+        <th>WO</th><th>Machine</th><th>Issue</th><th>Part</th><th>Status</th><th>MTTR</th><th></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Inventory</h2>
+      <table id="t-inv"><thead><tr>
+        <th>Part</th><th>Name</th><th class="qty">Qty</th><th>Min</th><th>Location</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Knowledge base (spoken captures)</h2>
+      <div id="kb-list" class="feed"><span class="sub">none yet · say "this fix should be noted" to the agent</span></div>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Escalations (human in the loop)</h2>
+      <table id="t-esc"><thead><tr><th>Id</th><th>Reason</th><th>Status</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Live event feed</h2>
+      <div id="feed-events" class="feed"></div>
+    </div>
+    <div class="panel">
+      <h2>Knowledge corpus</h2>
+      <div id="corpus" class="feed"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

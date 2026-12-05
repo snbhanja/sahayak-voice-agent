@@ -1,0 +1,299 @@
+/* Sahayak voice client: mic capture, live playback, HUD. Vanilla JS, no build. */
+"use strict";
+
+const feed = document.getElementById("feed");
+const btnMic = document.getElementById("btn-mic");
+const btnNoise = document.getElementById("btn-noise");
+const dot = document.getElementById("status-dot");
+const meter = document.getElementById("mic-meter-fill");
+
+let ws = null, wsReady = false;
+let captureCtx = null, playCtx = null, proc = null, mediaStream = null;
+let noiseNode = null, noiseOn = false;
+let micOn = false;
+
+/* ---------- websocket ---------- */
+function connectWS() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { wsReady = true; dot.className = "dot on"; };
+  ws.onclose = () => {
+    wsReady = false; dot.className = "dot off";
+    setTimeout(connectWS, 2000);
+  };
+  ws.onerror = () => {};
+  ws.onmessage = (e) => handleMsg(JSON.parse(e.data));
+}
+
+function send(obj) { if (wsReady) ws.send(JSON.stringify(obj)); }
+
+/* ---------- playback queue (24 kHz PCM16) ---------- */
+let nextTime = 0;
+function playChunk(b64) {
+  const raw = atob(b64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const ints = new Int16Array(bytes.buffer);
+  const buf = playCtx.createBuffer(1, ints.length, 24000);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < ints.length; i++) ch[i] = ints[i] / 32768;
+  const src = playCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(playCtx.destination);
+  const now = playCtx.currentTime;
+  if (nextTime < now) nextTime = now;
+  src.start(nextTime);
+  nextTime += buf.duration;
+}
+function flushPlayback() { nextTime = playCtx ? playCtx.currentTime : 0; }
+
+/* ---------- mic capture with energy gate ---------- */
+const GATE = 0.006, HANGOVER_MS = 700;
+let lastSpoke = 0;
+
+function startMic() {
+  navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  }).then((stream) => {
+    mediaStream = stream;
+    captureCtx = new AudioContext({ sampleRate: 16000 });
+    playCtx = playCtx || new AudioContext({ sampleRate: 24000 });
+    const src = captureCtx.createMediaStreamSource(stream);
+    proc = captureCtx.createScriptProcessor(1024, 1, 1);
+    proc.onaudioprocess = (ev) => {
+      const inp = ev.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
+      const rms = Math.sqrt(sum / inp.length);
+      meter.style.width = Math.min(100, rms * 900) + "%";
+      const speaking = rms > GATE;
+      const now = performance.now();
+      if (speaking) lastSpoke = now;
+      if (speaking || now - lastSpoke < HANGOVER_MS) {
+        // float -> int16 -> base64
+        const s16 = new Int16Array(inp.length);
+        for (let i = 0; i < inp.length; i++) {
+          const v = Math.max(-1, Math.min(1, inp[i]));
+          s16[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        }
+        send({ type: "audio", data: b64FromBytes(new Uint8Array(s16.buffer)) });
+      }
+    };
+    src.connect(proc);
+    proc.connect(captureCtx.createGain()); // needs a destination to run
+    micOn = true;
+    btnMic.textContent = "Stop mic";
+    btnMic.classList.add("live");
+    sysmsg("mic live · speak Hinglish, Hindi, Tamil or English");
+  }).catch((err) => sysmsg("mic error: " + err.message));
+}
+
+function stopMic() {
+  if (proc) { proc.disconnect(); proc = null; }
+  if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
+  if (captureCtx) { captureCtx.close().catch(() => {}); captureCtx = null; }
+  micOn = false;
+  btnMic.textContent = "Start mic";
+  btnMic.classList.remove("live");
+  meter.style.width = "0%";
+}
+
+function b64FromBytes(bytes) {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+/* ---------- plant noise toggle (brown noise, for testing/demos) ---------- */
+function toggleNoise() {
+  if (!noiseOn) {
+    const ctx = playCtx || new AudioContext({ sampleRate: 24000 });
+    playCtx = playCtx || ctx;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      d[i] = last * 3.5;
+    }
+    noiseNode = ctx.createBufferSource();
+    noiseNode.buffer = buf;
+    noiseNode.loop = true;
+    const g = ctx.createGain(); g.gain.value = 0.12;
+    noiseNode.connect(g); g.connect(ctx.destination);
+    noiseNode.start();
+    noiseOn = true;
+    btnNoise.textContent = "Plant noise: on";
+    btnNoise.classList.add("noise-on");
+  } else {
+    if (noiseNode) { noiseNode.stop(); noiseNode = null; }
+    noiseOn = false;
+    btnNoise.textContent = "Plant noise: off";
+    btnNoise.classList.remove("noise-on");
+  }
+}
+
+/* ---------- UI feed ---------- */
+let partialUser = null, partialModel = null;
+const latencies = [];
+
+function scrollBottom() { feed.parentElement.scrollTop = feed.parentElement.scrollHeight; }
+
+function sysmsg(text, cls) {
+  const el = document.createElement("div");
+  el.className = "sysmsg" + (cls ? " " + cls : "");
+  el.textContent = text;
+  feed.appendChild(el); scrollBottom();
+  return el;
+}
+
+function bubble(role, text, partial) {
+  const el = document.createElement("div");
+  el.className = "bubble " + role + (partial ? " partial" : "");
+  const who = document.createElement("div");
+  who.className = "who";
+  who.textContent = role === "user" ? "technician" : "sahayak";
+  const body = document.createElement("div");
+  body.textContent = text;
+  el.appendChild(who); el.appendChild(body);
+  feed.appendChild(el); scrollBottom();
+  return el;
+}
+
+function citationsUI(results) {
+  const wrap = document.createElement("div");
+  wrap.className = "citations";
+  const label = document.createElement("div");
+  label.className = "sysmsg";
+  label.style.alignSelf = "flex-start";
+  label.textContent = "grounded in " + results.length + " source" + (results.length > 1 ? "s" : "") + ":";
+  feed.appendChild(label);
+  for (const r of results) {
+    const chip = document.createElement("div");
+    chip.className = "cite-chip";
+    const name = (r.doc_id || "") + " · " + (r.title || "");
+    chip.innerHTML = "<b>" + esc(name) + "</b> &nbsp;section: " + esc(r.section || "");
+    wrap.appendChild(chip);
+  }
+  feed.appendChild(wrap); scrollBottom();
+}
+
+function actionCard(payload) {
+  const el = document.createElement("div");
+  el.className = "action-card";
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = "action · " + payload.tool;
+  const body = document.createElement("div");
+  body.className = "mono";
+  body.textContent = summarizeAction(payload);
+  el.appendChild(t); el.appendChild(body);
+  feed.appendChild(el); scrollBottom();
+}
+
+function summarizeAction(p) {
+  const r = p.result || {};
+  switch (p.tool) {
+    case "check_inventory":
+      return r.found
+        ? `${r.part_id} · qty ${r.qty} at ${r.location}` + (r.low_stock ? " (low stock!)" : "")
+        : `part not found: ${r.query || ""}`;
+    case "log_fault":
+      return `fault ${r.fault_id} logged on ${r.machine_id} (${r.error_code})`;
+    case "create_work_order":
+      return `work order ${r.work_order_id} created · ${r.issue}`;
+    case "resolve_work_order":
+      return r.resolved ? `${r.work_order_id} resolved · MTTR ${r.mttr_minutes ?? "?"} min` : "resolve failed";
+    case "escalate_to_engineer":
+      return `${r.escalation_id}: ${r.reason}`;
+    case "save_kb_entry":
+      return `saved to knowledge base: ${r.title}`;
+    default:
+      return JSON.stringify(r).slice(0, 120);
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+/* ---------- server events ---------- */
+function handleMsg(m) {
+  const p = m.payload || {};
+  switch (m.type) {
+    case "session_ready":
+      sysmsg("live session ready · model " + p.model + " · voice " + p.voice);
+      break;
+    case "audio":
+      playChunk(p.data);
+      break;
+    case "user_transcript_partial":
+      if (!partialUser) partialUser = bubble("user", p.text, true);
+      else partialUser.lastChild.textContent = p.text;
+      break;
+    case "user_transcript":
+      if (partialUser) { partialUser.remove(); partialUser = null; }
+      bubble("user", p.text);
+      break;
+    case "model_transcript_partial":
+      if (!partialModel) partialModel = bubble("model", p.text, true);
+      else partialModel.lastChild.textContent += p.text;
+      break;
+    case "model_transcript":
+      if (partialModel) { partialModel.remove(); partialModel = null; }
+      if (p.text) bubble("model", p.text);
+      break;
+    case "citations":
+      citationsUI(p.results || []);
+      break;
+    case "tool_call":
+      sysmsg("calling " + p.name + "...");
+      break;
+    case "action":
+      actionCard(p);
+      break;
+    case "latency":
+      pushLatency(p.first_audio_ms);
+      break;
+    case "interrupted":
+      flushPlayback();
+      if (partialModel) { partialModel.remove(); partialModel = null; }
+      sysmsg("barged in · agent stopped and is listening", "interrupted");
+      document.getElementById("hud-barge").textContent =
+        String(Number(document.getElementById("hud-barge").textContent || "0") + 1);
+      break;
+    case "go_away":
+      sysmsg("session will end soon (" + p.minutes_left + "), reconnecting advised");
+      break;
+    case "session_closed":
+      dot.className = "dot off";
+      sysmsg("session ended");
+      break;
+    case "error":
+      sysmsg("error: " + (p.message || ""), "interrupted");
+      console.error(p);
+      break;
+  }
+}
+
+function pushLatency(ms) {
+  latencies.push(ms);
+  if (latencies.length > 20) latencies.shift();
+  const lastEl = document.getElementById("hud-lat");
+  lastEl.textContent = ms + " ms";
+  lastEl.className = "hud-val" + (ms > 2000 ? " warn" : "");
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const mid = sorted[Math.floor(sorted.length / 2)];
+  const p50El = document.getElementById("hud-p50");
+  p50El.textContent = mid + " ms";
+  p50El.className = "hud-val" + (mid > 2000 ? " warn" : "");
+}
+
+/* ---------- buttons ---------- */
+btnMic.onclick = () => { micOn ? stopMic() : startMic(); };
+btnNoise.onclick = toggleNoise;
+setInterval(() => send({ type: "ping" }), 20000);
+
+connectWS();
