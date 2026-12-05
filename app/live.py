@@ -68,16 +68,22 @@ class LiveAgent:
         )
         last_err = None
         for model in [config.LIVE_MODEL, *config.LIVE_MODEL_CANDIDATES]:
-            if model == config.LIVE_MODEL or model not in ("",):
-                try:
-                    self.session = await asyncio.wait_for(
-                        client.aio.live.connect(model=model, config=cfg), timeout=15
-                    )
-                    self.model_used = model
-                    break
-                except Exception as e:  # try next candidate model
-                    last_err = e
-                    continue
+            cm = None
+            try:
+                cm = client.aio.live.connect(model=model, config=cfg)
+                # SDK 2.33: connect() returns an async context manager
+                self.session = await asyncio.wait_for(cm.__aenter__(), timeout=15)
+                self._cm = cm
+                self.model_used = model
+                break
+            except Exception as e:  # try next candidate model
+                last_err = e
+                if cm is not None:
+                    try:
+                        await cm.__aexit__(None, None, None)
+                    except Exception:
+                        pass
+                continue
         if self.session is None:
             raise RuntimeError(f"could not connect to any live model: {last_err}")
         stats.sessions_started += 1
@@ -190,6 +196,13 @@ class LiveAgent:
 
     async def close(self):
         self.closed = True
+        cm = getattr(self, "_cm", None)
+        if cm is not None:
+            try:
+                await cm.__aexit__(None, None, None)
+                return
+            except Exception:
+                pass
         try:
             await self.session.close()
         except Exception:

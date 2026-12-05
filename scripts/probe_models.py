@@ -49,11 +49,11 @@ async def main():
     cfg = types.LiveConnectConfig(response_modalities=["AUDIO"])
     winner = None
     for model in candidates:
+        cm = None
         try:
             t0 = time.time()
-            session = await asyncio.wait_for(
-                client.aio.live.connect(model=model, config=cfg), timeout=15
-            )
+            cm = client.aio.live.connect(model=model, config=cfg)
+            session = await asyncio.wait_for(cm.__aenter__(), timeout=15)
 
             async def first_setup():
                 async for m in session.receive():
@@ -66,10 +66,15 @@ async def main():
                 print(f"PASS {model} (connect+setup {dt} ms)")
             except asyncio.TimeoutError:
                 print(f"PASS {model} (connected; setup event not seen in 10 s, still usable)")
-            await session.close()
+            await cm.__aexit__(None, None, None)
             winner = winner or model
         except Exception as e:
             print(f"FAIL {model}: {str(e)[:120]}")
+            if cm is not None:
+                try:
+                    await cm.__aexit__(None, None, None)
+                except Exception:
+                    pass
 
     if winner:
         print(f"\nRecommended .env line:  LIVE_MODEL={winner}")
