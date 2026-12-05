@@ -87,7 +87,10 @@ async def voice_ws(ws: WebSocket):
         """Push agent events (audio, transcripts, tool calls) to the browser."""
         while not agent.closed:
             item = await agent.out_q.get()
-            await ws.send_json(item)
+            try:
+                await ws.send_json(item)
+            except Exception:
+                return  # socket gone, stop pumping
 
     async def read_in():
         """Browser frames in. JSON: {"type":"audio","data":"<b64 pcm16 16k>"}."""

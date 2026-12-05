@@ -102,64 +102,74 @@ class LiveAgent:
     async def receive_loop(self):
         """Reads Live API messages forever, pushes JSON events + audio to out_q."""
         async for msg in self.session.receive():
-            sc = msg.server_content
-            if sc is not None:
-                if sc.interrupted:
-                    stats.record_barge_in()
-                    bus.emit("barge_in", {}, session=self.session_id)
-                    self._emit("interrupted")
-                    self.model_transcript.clear()
-                    self._awaiting_first_audio = False
-
-                if sc.input_transcription and sc.input_transcription.text:
-                    self._emit("user_transcript",
-                               {"text": sc.input_transcription.text})
-
-                if sc.interim_input_transcription and sc.interim_input_transcription.text:
-                    self._emit("user_transcript_partial",
-                               {"text": sc.interim_input_transcription.text})
-
-                if sc.output_transcription and sc.output_transcription.text:
-                    self.model_transcript.append(sc.output_transcription.text)
-                    self._emit("model_transcript_partial",
-                               {"text": sc.output_transcription.text})
-
-                if sc.model_turn is not None:
-                    for part in sc.model_turn.parts or []:
-                        data = part.inline_data
-                        if data and data.data:
-                            self._maybe_stamp_latency()
-                            self._emit("audio",
-                                       {"data": base64.b64encode(data.data).decode(),
-                                        "mime": data.mime_type or "audio/pcm;rate=24000"})
-                        elif part.text:
-                            self._emit("text", {"text": part.text})
-
-                if sc.turn_complete:
-                    text = "".join(self.model_transcript).strip()
-                    self.model_transcript.clear()
-                    if text:
-                        self._emit("model_transcript", {"text": text})
-
-            if msg.tool_call is not None:
-                await self._handle_tool_call(msg.tool_call)
-
-            if msg.tool_call_cancellation is not None:
-                self._emit("tool_cancelled",
-                           {"ids": msg.tool_call_cancellation.ids})
-
-            if msg.session_resumption_update is not None:
-                upd = msg.session_resumption_update
-                if upd.resumable and upd.new_handle:
-                    self.resumption_handle = upd.new_handle
-
-            if msg.go_away is not None:
-                bus.emit("go_away", {"minutes_left": msg.go_away.time_left},
-                         session=self.session_id)
-                self._emit("go_away", {"minutes_left": msg.go_away.time_left})
-
+            try:
+                result = self._process(msg)
+                if result is not None:
+                    await result
+            except Exception as e:  # one bad message must not kill the session
+                self._emit("error", {"message": f"live message error: {e}",
+                                     "message_type": type(msg).__name__})
         self.closed = True
         self._emit("session_closed", {"reason": "server stream ended"})
+
+    def _process(self, msg):
+        sc = msg.server_content
+        if sc is not None:
+            if sc.interrupted:
+                stats.record_barge_in()
+                bus.emit("barge_in", {}, session=self.session_id)
+                self._emit("interrupted")
+                self.model_transcript.clear()
+                self._awaiting_first_audio = False
+
+            if sc.input_transcription and sc.input_transcription.text:
+                text = sc.input_transcription.text
+                bus.emit("user_said", {"text": text}, session=self.session_id)
+                self._emit("user_transcript", {"text": text})
+
+            if sc.interim_input_transcription and sc.interim_input_transcription.text:
+                self._emit("user_transcript_partial",
+                           {"text": sc.interim_input_transcription.text})
+
+            if sc.output_transcription and sc.output_transcription.text:
+                self.model_transcript.append(sc.output_transcription.text)
+                self._emit("model_transcript_partial",
+                           {"text": sc.output_transcription.text})
+
+            if sc.model_turn is not None:
+                for part in sc.model_turn.parts or []:
+                    data = part.inline_data
+                    if data and data.data:
+                        self._maybe_stamp_latency()
+                        self._emit("audio",
+                                   {"data": base64.b64encode(data.data).decode(),
+                                    "mime": data.mime_type or "audio/pcm;rate=24000"})
+                    elif part.text:
+                        self._emit("text", {"text": part.text})
+
+            if sc.turn_complete:
+                text = "".join(self.model_transcript).strip()
+                self.model_transcript.clear()
+                if text:
+                    self._emit("model_transcript", {"text": text})
+
+        if msg.tool_call is not None:
+            return self._handle_tool_call(msg.tool_call)
+
+        if msg.tool_call_cancellation is not None:
+            self._emit("tool_cancelled", {"ids": msg.tool_call_cancellation.ids})
+
+        if msg.session_resumption_update is not None:
+            upd = msg.session_resumption_update
+            if upd.resumable and upd.new_handle:
+                self.resumption_handle = upd.new_handle
+
+        if msg.go_away is not None:
+            bus.emit("go_away", {"minutes_left": msg.go_away.time_left},
+                     session=self.session_id)
+            self._emit("go_away", {"minutes_left": msg.go_away.time_left})
+
+        return None
 
     async def _handle_tool_call(self, tool_call):
         responses = []

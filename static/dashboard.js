@@ -67,6 +67,7 @@ async function tick() {
     let detail = "";
     if (e.type === "action") detail = `${p.tool}: ${JSON.stringify(p.result).slice(0, 90)}`;
     else if (e.type === "citations") detail = "query: " + (p.query || "");
+    else if (e.type === "user_said") detail = '"' + (p.text || "") + '"';
     else if (e.type === "latency") detail = p.first_audio_ms + " ms";
     else if (e.type === "work_order") detail = (p.result || p).work_order_id || "";
     else if (e.type === "escalation") detail = (p.result || p).escalation_id || "";

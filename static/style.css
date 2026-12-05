@@ -88,6 +88,7 @@ tr.low td.qty { color: var(--red); font-weight: 700; }
 .feed .ev .t { color: var(--muted); margin-right: 6px; }
 .ev-type { text-transform: uppercase; font-size: 10px; letter-spacing: 1px; margin-right: 6px; }
 .t-action { color: var(--amber); } .t-citations { color: var(--green); }
+.t-user_said { color: #9ecbff; }
 .t-barge_in { color: var(--red); } .t-latency { color: var(--blue); }
 .t-work_order { color: var(--amber); } .t-escalation { color: var(--red); }
 .t-kb_entry { color: var(--green); } .t-session_started { color: var(--blue); }

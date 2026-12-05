@@ -21,8 +21,15 @@ function connectWS() {
     wsReady = false; dot.className = "dot off";
     setTimeout(connectWS, 2000);
   };
-  ws.onerror = () => {};
-  ws.onmessage = (e) => handleMsg(JSON.parse(e.data));
+  ws.onerror = () => sysmsg("websocket error (will retry)", "interrupted");
+  ws.onmessage = (e) => {
+    try {
+      handleMsg(JSON.parse(e.data));
+    } catch (err) {
+      sysmsg("client error: " + err.message, "interrupted");
+      console.error(err);
+    }
+  };
 }
 
 function send(obj) { if (wsReady) ws.send(JSON.stringify(obj)); }
@@ -47,9 +54,16 @@ function playChunk(b64) {
 }
 function flushPlayback() { nextTime = playCtx ? playCtx.currentTime : 0; }
 
-/* ---------- mic capture with energy gate ---------- */
-const GATE = 0.006, HANGOVER_MS = 700;
+/* ---------- mic capture with adaptive energy gate ---------- */
+const ABS_MIN_GATE = 0.004;    // never gate below this
+const FLOOR_MULT = 2.8;        // speech must be this much above ambient
+const HANGOVER_MS = 700;      // trailing silence sent after speech stops
+const PREROLL_FRAMES = 4;      // ~256 ms kept before speech starts
+
 let lastSpoke = 0;
+let noiseFloor = 0.004;        // rolling ambient estimate
+let preroll = [];              // ring of recent quiet frames
+let wasSpeaking = false;
 
 function startMic() {
   navigator.mediaDevices.getUserMedia({
@@ -58,6 +72,8 @@ function startMic() {
     mediaStream = stream;
     captureCtx = new AudioContext({ sampleRate: 16000 });
     playCtx = playCtx || new AudioContext({ sampleRate: 24000 });
+    // some browsers create contexts suspended; the click must unlock them
+    if (playCtx.state === "suspended") playCtx.resume().catch(() => {});
     const src = captureCtx.createMediaStreamSource(stream);
     proc = captureCtx.createScriptProcessor(1024, 1, 1);
     proc.onaudioprocess = (ev) => {
@@ -66,17 +82,38 @@ function startMic() {
       for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
       const rms = Math.sqrt(sum / inp.length);
       meter.style.width = Math.min(100, rms * 900) + "%";
-      const speaking = rms > GATE;
+
+      // track ambient floor from quiet frames only, adapt both ways slowly
+      if (rms < noiseFloor * 1.6) {
+        noiseFloor = 0.95 * noiseFloor + 0.05 * rms;
+      } else if (rms < 0.02) {
+        // moderately loud ambience drifts the floor up a bit too
+        noiseFloor = 0.99 * noiseFloor + 0.01 * rms;
+      }
+      const gate = Math.max(ABS_MIN_GATE, noiseFloor * FLOOR_MULT);
+      const speaking = rms > gate;
       const now = performance.now();
       if (speaking) lastSpoke = now;
-      if (speaking || now - lastSpoke < HANGOVER_MS) {
-        // float -> int16 -> base64
-        const s16 = new Int16Array(inp.length);
-        for (let i = 0; i < inp.length; i++) {
-          const v = Math.max(-1, Math.min(1, inp[i]));
-          s16[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+
+      if (speaking) {
+        if (!wasSpeaking) {
+          // flush preroll so word onsets are not clipped
+          for (const frame of preroll) sendAudioFrame(frame);
+          preroll = [];
+          wasSpeaking = true;
         }
-        send({ type: "audio", data: b64FromBytes(new Uint8Array(s16.buffer)) });
+        sendAudioFrame(inp);
+      } else {
+        if (wasSpeaking) {
+          preroll = [];
+          wasSpeaking = false;
+        } else if (preroll.length < PREROLL_FRAMES) {
+          preroll.push(inp.slice());
+        }
+        // hangover: send trailing silence so server VAD can end the turn
+        if (now - lastSpoke < HANGOVER_MS && lastSpoke > 0) {
+          sendAudioFrame(inp);
+        }
       }
     };
     src.connect(proc);
@@ -84,8 +121,17 @@ function startMic() {
     micOn = true;
     btnMic.textContent = "Stop mic";
     btnMic.classList.add("live");
-    sysmsg("mic live · speak Hinglish, Hindi, Tamil or English");
+    sysmsg("mic live · speak a full sentence, then pause clearly");
   }).catch((err) => sysmsg("mic error: " + err.message));
+}
+
+function sendAudioFrame(inp) {
+  const s16 = new Int16Array(inp.length);
+  for (let i = 0; i < inp.length; i++) {
+    const v = Math.max(-1, Math.min(1, inp[i]));
+    s16[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  send({ type: "audio", data: b64FromBytes(new Uint8Array(s16.buffer)) });
 }
 
 function stopMic() {
@@ -295,5 +341,6 @@ function pushLatency(ms) {
 btnMic.onclick = () => { micOn ? stopMic() : startMic(); };
 btnNoise.onclick = toggleNoise;
 setInterval(() => send({ type: "ping" }), 20000);
+window.onerror = (msg) => sysmsg("page error: " + msg, "interrupted");
 
 connectWS();
