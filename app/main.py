@@ -1,6 +1,7 @@
 """FastAPI server: voice WebSocket relay + static UI + dashboard API."""
 import asyncio
 import base64
+import time
 import uuid
 from pathlib import Path
 
@@ -14,6 +15,11 @@ from .state import bus, stats
 
 app = FastAPI(title="Sahayak")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+# close a voice socket if the browser goes silent this long (client pings
+# every 10 s; mobile networks die silently without TCP FIN, so without this
+# the server holds zombie Gemini sessions open forever)
+WS_IDLE_TIMEOUT_S = 30
 
 
 @app.on_event("startup")
@@ -107,10 +113,27 @@ async def voice_ws(ws: WebSocket):
             if not await safe_send(item):
                 return  # socket gone, stop pumping
 
+    last_seen = {"t": time.time()}
+
+    async def watchdog():
+        """Close the socket if the browser goes silent (mobile black holes)."""
+        while True:
+            await asyncio.sleep(5)
+            if time.time() - last_seen["t"] > WS_IDLE_TIMEOUT_S:
+                bus.emit("watchdog_close",
+                         {"idle_s": round(time.time() - last_seen["t"], 1)},
+                         session=session_id)
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+                return
+
     async def read_in():
         """Browser frames in. JSON: {"type":"audio","data":"<b64 pcm16 16k>"}."""
         while True:
             msg = await ws.receive_json()
+            last_seen["t"] = time.time()
             mtype = msg.get("type")
             if mtype == "audio" and msg.get("data"):
                 raw = base64.b64decode(msg["data"])
@@ -129,6 +152,7 @@ async def voice_ws(ws: WebSocket):
 
     pump_task = asyncio.create_task(pump_out())
     receive_task = asyncio.create_task(agent.receive_loop())
+    watchdog_task = asyncio.create_task(watchdog())
     try:
         await read_in()
     except Exception:
@@ -136,6 +160,7 @@ async def voice_ws(ws: WebSocket):
     finally:
         pump_task.cancel()
         receive_task.cancel()
+        watchdog_task.cancel()
         bus.emit("audio_summary",
                  {"frames": frames["n"], "bytes": frames["bytes"],
                   "seconds": round(frames["n"] * 64 / 1000, 1)},

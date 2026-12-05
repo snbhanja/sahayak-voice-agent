@@ -9,6 +9,7 @@ const meter = document.getElementById("mic-meter-fill");
 
 let ws = null, wsReady = false;
 let sessionReady = false;
+let warnedDead = false;
 let captureCtx = null, playCtx = null, proc = null, mediaStream = null;
 let noiseNode = null, noiseOn = false;
 let micOn = false;
@@ -18,7 +19,11 @@ let wsRetryDelay = 2000;
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onopen = () => { wsReady = true; dot.className = "dot on"; wsRetryDelay = 2000; };
+  ws.onopen = () => {
+    wsReady = true; dot.className = "dot on"; wsRetryDelay = 2000;
+    warnedDead = false;
+    sysmsg("connection restored");
+  };
   ws.onclose = () => {
     wsReady = false; dot.className = "dot off";
     sessionReady = false;
@@ -39,7 +44,14 @@ function connectWS() {
   };
 }
 
-function send(obj) { if (wsReady) ws.send(JSON.stringify(obj)); }
+function send(obj) {
+  if (wsReady) {
+    ws.send(JSON.stringify(obj));
+  } else if (obj.type === "audio" && !warnedDead) {
+    warnedDead = true;
+    sysmsg("connection lost, your voice is NOT reaching the server. Reconnecting...", "interrupted");
+  }
+}
 
 /* ---------- playback queue (24 kHz PCM16) ---------- */
 let nextTime = 0;
@@ -382,7 +394,7 @@ btnMic.onclick = () => {
   micOn ? stopMic() : startMic();
 };
 btnNoise.onclick = toggleNoise;
-setInterval(() => send({ type: "ping" }), 20000);
+setInterval(() => send({ type: "ping" }), 10000);
 window.onerror = (msg) => sysmsg("page error: " + msg, "interrupted");
 
 connectWS();
