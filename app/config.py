@@ -41,11 +41,13 @@ LIVE_MODEL_CANDIDATES = [
 ]
 VOICE_NAME = os.getenv("VOICE_NAME", "Aoede")          # female voice
 VOICE_LANGUAGE = os.getenv("VOICE_LANGUAGE", "en-IN")  # Indian English base
-# Languages the technician may speak. en-IN bundles the Indian English voice;
-# the model still understands and answers in Hindi, Tamil and Hinglish.
+# Languages the technician may speak, used as hints for the speech recognizer.
+# The order matters: with en-IN first, Tamil speech was written down as
+# Hinglish and answered in Hinglish. With Tamil first, Tamil stays Tamil and
+# Hinglish, Hindi and English still work (measured 2026-12-05).
 INPUT_LANGUAGES = [
     m.strip()
-    for m in os.getenv("INPUT_LANGUAGES", "en-IN,hi-IN,ta-IN").split(",")
+    for m in os.getenv("INPUT_LANGUAGES", "ta-IN,hi-IN,en-IN").split(",")
     if m.strip()
 ]
 SESSION_RESUMPTION = _bool("SESSION_RESUMPTION", "true")

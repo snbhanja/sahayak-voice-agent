@@ -1,64 +1,73 @@
-# 90 second demo video script
+# Demo video script (about 90 seconds)
 
-Goal: 1-2 minutes showing the exact Track 1 demonstration items. Record with any screen
-recorder (OBS, QuickTime) plus your phone as "plant noise" speaker if you want real
-factory ambience (play any factory ambience video on the phone, phone facing your mic).
+A 1 to 2 minute video is one of the three links in the submission. Every line
+below was rehearsed against the real model on 2026-12-05 and passed.
 
-Before recording:
-- Open the voice UI on the left, dashboard on the right (split screen if possible)
-- Press "Plant noise: on" in the UI (or the phone ambience)
-- Press Start mic, wait for green dot and "live session ready"
+## Before you record
 
-## The 8 shots
+- Use **earbuds** on the phone, or a laptop with headphones. On a phone speaker
+  Sahayak's own voice can reach the mic. The page shows a yellow warning when
+  that happens.
+- Close all other tabs of the app. Keep the screen on.
+- Screen layout: voice page on the left, `/dashboard` on the right. Keep the
+  top right numbers visible (answer time, median, interrupts).
+- Press **Start mic** and wait for "Ready".
+- Optional: press **Noise** to add plant noise. It shows the agent working in
+  noise.
+- Demo audio files are in `demo/` (see `demo/LINES.md`). Play the Tamil one
+  from a laptop or a second phone into the mic.
 
-1. (5s) Say, looking at camera: "This is Sahayak, our plant floor voice agent. Line 3
-   has stopped. Let me fix it hands-free." Screen: voice UI visible.
+## Shots
 
-2. (10s) Say in Hinglish: "Line 3 pe E-217 error aa gaya hai, kya karna hai?"
-   Agent searches knowledge, then answers citing SOP-217 section 4.2. Point at the
-   green citation chips: "It answers in my language and tells me which SOP it used."
+**1. Title (5 s)**
+Text on screen: "Sahayak: a hands-free voice agent for the plant floor.
+Team voiceForge."
 
-3. (8s) Let the agent start answering another question ("Aur belt change mein kitna time
-   lagta hai?") and INTERRUPT mid-sentence: "Nahi nahi, spare stock poochho pehle."
-   Agent stops instantly. Say: "It stops the moment I speak, no push-to-talk."
+**2. Ask in Hinglish (about 14 s)**
+Say: "Line 3 pe E-217 error aa gaya hai, kya karna hai?"
+Sahayak (about 1 s after you stop): "SOP-217 ke hisaab se, error code E-217 ka
+matlab hai ki belt tension sahi nahi hai. Line apne aap ruk gayi hai taaki belt
+kharab na ho. Kya aap tension reset karne ka procedure shuru karna chahte hain?"
+Green citation chips show SOP-217.
 
-4. (10s) Ask: "T280 belt ka stock kahan hai?" Agent calls check_inventory, action card
-   shows "BELT-T280 qty 3 at Store B, Rack 2". Say: "Real inventory lookup, not a guess."
+**3. Interrupt her (about 14 s)**
+Say: "Haan, procedure batao." She starts the steps.
+After 3 seconds, talk over her: "Ruko. Motor five HP ka stock kitna hai?"
+She stops in about 1.5 s and answers: "MOTOR-5HP abhi out of stock hai. Main
+senior engineer ko page kar rahi hoon." The interrupt counter goes up by one.
 
-5. (12s) Say: "Fault log kar do aur work order bana do." Agent does a spoken read-back:
-   "Line 3, E-217, belt tension, confirm karein?" You say: "Haan, banao." Work order
-   card appears. Show dashboard: "The fault is logged and a work order is created in
-   the CMMS, live."
+**4. Tamil (about 10 s)**
+Play `demo/tamil-stock.wav` into the mic.
+Sahayak answers in Tamil: "BELT-T280 ஸ்டாக்ல இருக்கு. இது ஸ்டோர் பி, ரேக் 2-ல
+இருக்கு, மொத்தம் 3 பீஸ்கள் கையிருப்புல இருக்கு."
 
-6. (8s) Play the Tamil TTS line into the mic from your phone or laptop speaker
-   (generate with any AI voice tool, sample text below). Agent replies in Tamil,
-   citing the Tamil SOP. Say: "Tamil works the same way."
+**5. Act, but only after your yes (about 18 s)**
+Say: "Iske liye work order bana do."
+Sahayak: "Main Line 3 par BELT-T280 ko replace karne ke liye ek naya work order
+bana rahi hoon. Kya aap confirm karte hain?" (nothing is written yet)
+Say: "Haan, confirm karo."
+Sahayak: "Work order WO-4823 create kar diya gaya hai." The dashboard shows it.
 
-7. (8s) Say: "Rakesh ka fix bhi note kar do: alignment check karo tension ke saath."
-   Agent offers to save, you confirm "haan". Dashboard shows KB entry. Say: "Every fix
-   spoken on the floor feeds back into the knowledge base."
+**6. Result (8 s)**
+Show the dashboard: answer time, interrupts handled, tokens, work orders.
+Text on screen with the repo link and the live link.
 
-8. (10s) Show dashboard cards: median latency, barge-ins handled, MTTR. Say:
-   "Under a second to first word, every interruption handled, MTTR tracked per work
-   order. That is Sahayak: ask in your language, act hands-free, measure everything."
-   End card: repo link + live link.
+Total: about 70 seconds. You can add the fault log (same pattern: "iska fault
+log kar do", then "haan, confirm karo") to reach about 90 seconds.
 
-## Tamil TTS line to generate (any AI voice tool, natural voice, slight speed up)
+## Backup lines if something goes wrong
 
-- "லைன் 5 ல் E-118 பிழை வந்துள்ளது, என்ன செய்ய வேண்டும்?"
-  (meaning: E-118 error has come on Line 5, what should I do?)
-- Expected answer cites the Tamil SOP-118 summary: clean the sensor first, spare
-  SENSOR-PT12 in Store C Rack 1.
-
-## Backup lines if the agent misses
-
-- "Line 3 ka E-217 error, full procedure batao"
-- "Safety pe kya dhyan rakhna hai isme?"
-- "MOTOR-5HP stock mein hai?" (zero stock case, shows escalation)
+- "Line 3 ka E-217 error, kya karna hai?"
+- "Belt T 280 ka stock kitna hai?"
+- "Motor five H P ka stock kitna hai?" (zero stock, shows the escalation)
+- Type the question in the text box under the buttons if the mic fails.
 
 ## Recording tips
 
-- Record at 720p or above, browser window only, no need for your face
-- Keep the HUD visible top right: latency number should show under 2000 ms
-- One take per shot is fine, edit cuts between the 8 shots
-- ffmpeg to trim and stitch: ffmpeg -i in.mp4 -ss 00:00:05 -to 00:01:35 -c copy out.mp4
+- Record the browser window at 720p or higher. Your face is not needed.
+- One shot at a time is fine. Cut between shots.
+- Trim and join with ffmpeg, for example:
+  `ffmpeg -i in.mp4 -ss 00:00:02 -to 00:01:15 -c copy out.mp4`
+- Upload as an unlisted video and paste the link in the form.
+- If the answer time shown is above 2 s, check that the dashboard subtitle says
+  region asia-south1.
