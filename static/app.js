@@ -488,11 +488,16 @@ function actionCard(p) {
   el.className = "action-card" + (p.held ? " held" : "");
   const t = document.createElement("div");
   t.className = "t";
-  t.textContent = p.held ? "waiting for your yes · " + p.tool : "action · " + p.tool;
+  const a = p.args || {};
+  t.textContent = p.held ? "waiting for your yes · " + p.tool
+    : p.tool === "propose_action" ? "confirm · " + (a.action || "")
+    : "action · " + p.tool;
   const body = document.createElement("div");
   body.className = "mono";
   body.textContent = p.held ? "held until you confirm: " + describeArgs(p.args)
-                            : summarizeAction(p);
+    : p.tool === "propose_action"
+      ? "Sahayak will do this only after you say yes: " + (a.summary || describeArgs(a.args))
+      : summarizeAction(p);
   el.appendChild(t); el.appendChild(body);
   feed.appendChild(el);
   scrollFeed();

@@ -68,9 +68,14 @@ async function tick() {
   ev.innerHTML = (s.events || []).slice().reverse().map((e) => {
     const p = e.payload || {};
     let detail = "";
-    if (e.type === "action") detail = p.held
-      ? `${p.tool} HELD: waiting for the technician's yes`
-      : `${p.tool}: ${p.result && p.result.message ? p.result.message : JSON.stringify(p.result).slice(0, 90)}`;
+    if (e.type === "action") {
+      const a = p.args || {};
+      detail = p.held
+        ? `${p.tool} HELD: waiting for the technician's yes`
+        : p.tool === "propose_action"
+          ? `${a.action}: read-back ready, waiting for the technician's yes`
+          : `${p.tool}: ${p.result && p.result.message ? p.result.message : JSON.stringify(p.result).slice(0, 90)}`;
+    }
     else if (e.type === "tool_call") detail = `${p.name} (${p.since_turn_end_ms ?? 0} ms after the question ended)`;
     else if (e.type === "tool_result") detail = `${p.name} ${p.status} in ${p.ms} ms`;
     else if (e.type === "citations") detail = "query: " + (p.query || "");
@@ -78,7 +83,7 @@ async function tick() {
     else if (e.type === "echo_detected") detail = "Sahayak heard her own voice. Use earbuds or lower the volume";
     else if (e.type === "barge_in") detail = "technician interrupted, Sahayak stopped";
     else if (e.type === "latency") detail = p.first_audio_ms + " ms to first audio";
-    else if (e.type === "turn_complete") detail = `${p.usage ? p.usage.total : 0} tokens this session`;
+    else if (e.type === "turn_complete") detail = `${p.tokens || 0} tokens this session, answer done ${p.turn_end_to_now_ms || 0} ms after the question`;
     else if (e.type === "rag_search") detail = `"${p.query || ""}" top score ${Number(p.top || 0).toFixed(2)} in ${p.ms} ms`;
     else if (e.type === "reconnect") detail = `link dropped (${p.reason || ""}), restoring in ${p.delay_s}s`;
     else if (e.type === "session_rotate") detail = "server asked to rotate, reconnecting with the saved session";

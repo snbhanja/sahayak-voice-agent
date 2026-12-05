@@ -462,6 +462,14 @@ class LiveAgent:
             self._emit("tool_result", {"name": fc.name, "status": result.get("status"),
                                        "ms": round((time.time() - t_tool) * 1000),
                                        "since_turn_end_ms": self._since_turn_end()})
+            # show what the agent used: sources for a search, a card for an action
+            if fc.name == "search_knowledge" and result.get("results"):
+                self._emit("citations",
+                           {"results": [{"doc_id": r["doc_id"], "title": r["title"],
+                                         "section": r["section"]} for r in result["results"]]})
+            elif fc.name not in ("search_knowledge", "list_work_orders"):
+                self._emit("action", {"tool": fc.name, "args": fc.args or {}, "result": result,
+                                      "held": result.get("status") == "confirmation_required"})
         if responses and self.session is not None and not self.closed:
             try:
                 await self.session.send_tool_response(function_responses=responses)
