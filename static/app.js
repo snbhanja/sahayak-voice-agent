@@ -61,17 +61,23 @@ function playChunk(b64) {
 }
 function flushPlayback() { nextTime = playCtx ? playCtx.currentTime : 0; }
 
-/* ---------- mic capture with adaptive energy gate ---------- */
-const ABS_MIN_GATE = 0.003;    // never gate below this
-const FLOOR_MULT = 2.2;        // speech must be this much above ambient
-const HANGOVER_MS = 700;      // trailing silence sent after speech stops
-const PREROLL_FRAMES = 4;      // ~256 ms kept before speech starts
+/* ---------- mic capture with adaptive energy gate + activity signaling ---------- */
+const ABS_MIN_GATE = 0.0025;   // never gate below this
+const FLOOR_MULT = 1.8;        // speech must be this much above ambient
+const END_DEBOUNCE_MS = 350;   // pause tolerance before the turn is ended
+const PREROLL_FRAMES = 5;      // ~320 ms kept before speech starts
 
 let lastSpoke = 0;
-let noiseFloor = 0.003;        // rolling ambient estimate
+let noiseFloor = 0.0025;       // rolling ambient estimate
 let preroll = [];              // ring of recent quiet frames
 let wasSpeaking = false;
-let diagShown = false;
+let diagShown = 0;
+let endTimer = null;           // debounced activity end
+let framesSeen = 0;
+
+function sendActivity(state) {
+  send({ type: "activity", state });
+}
 
 function startMic() {
   navigator.mediaDevices.getUserMedia({
@@ -82,10 +88,12 @@ function startMic() {
     playCtx = playCtx || new AudioContext({ sampleRate: 24000 });
     // some browsers create contexts suspended; the click must unlock them
     if (playCtx.state === "suspended") playCtx.resume().catch(() => {});
+    if (captureCtx.state === "suspended") captureCtx.resume().catch(() => {});
     const src = captureCtx.createMediaStreamSource(stream);
     proc = captureCtx.createScriptProcessor(1024, 1, 1);
     proc.onaudioprocess = (ev) => {
       const inp = ev.inputBuffer.getChannelData(0);
+      framesSeen++;
       let sum = 0;
       for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
       const rms = Math.sqrt(sum / inp.length);
@@ -95,36 +103,40 @@ function startMic() {
       if (rms < noiseFloor * 1.6) {
         noiseFloor = 0.95 * noiseFloor + 0.05 * rms;
       } else if (rms < 0.02) {
-        // moderately loud ambience drifts the floor up a bit too
         noiseFloor = 0.99 * noiseFloor + 0.01 * rms;
       }
       const gate = Math.max(ABS_MIN_GATE, noiseFloor * FLOOR_MULT);
       const speaking = rms > gate;
-      const now = performance.now();
-      if (speaking) lastSpoke = now;
-      if (speaking && !diagShown) {
-        diagShown = true;
-        sysmsg("speech detected, level " + rms.toFixed(4) + " vs gate " + gate.toFixed(4));
+
+      if (framesSeen === 30) {
+        sysmsg("mic live · ambient level " + noiseFloor.toFixed(4) +
+               ", speech gate " + gate.toFixed(4) + " · speak now");
       }
 
       if (speaking) {
+        lastSpoke = performance.now();
         if (!wasSpeaking) {
+          if (endTimer) { clearTimeout(endTimer); endTimer = null; }
           // flush preroll so word onsets are not clipped
           for (const frame of preroll) sendAudioFrame(frame);
           preroll = [];
           wasSpeaking = true;
+          sendActivity("start");   // opens a user activity; interrupts model if talking
+          sysmsg("listening: level " + rms.toFixed(4) + " > gate " + gate.toFixed(4));
         }
         sendAudioFrame(inp);
       } else {
         if (wasSpeaking) {
-          preroll = [];
           wasSpeaking = false;
+          preroll = [];
+          // debounce the end so a mid-sentence breath does not end the turn
+          endTimer = setTimeout(() => {
+            endTimer = null;
+            sendActivity("end");
+            sysmsg("turn ended, thinking...");
+          }, END_DEBOUNCE_MS);
         } else if (preroll.length < PREROLL_FRAMES) {
           preroll.push(inp.slice());
-        }
-        // hangover: send trailing silence so server VAD can end the turn
-        if (now - lastSpoke < HANGOVER_MS && lastSpoke > 0) {
-          sendAudioFrame(inp);
         }
       }
     };
@@ -133,7 +145,6 @@ function startMic() {
     micOn = true;
     btnMic.textContent = "Stop mic";
     btnMic.classList.add("live");
-    sysmsg("mic live · speak a full sentence, then pause clearly");
   }).catch((err) => sysmsg("mic error: " + err.message));
 }
 
@@ -147,10 +158,13 @@ function sendAudioFrame(inp) {
 }
 
 function stopMic() {
+  if (endTimer) { clearTimeout(endTimer); endTimer = null; }
   if (proc) { proc.disconnect(); proc = null; }
   if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
   if (captureCtx) { captureCtx.close().catch(() => {}); captureCtx = null; }
   micOn = false;
+  wasSpeaking = false;
+  preroll = [];
   btnMic.textContent = "Start mic";
   btnMic.classList.remove("live");
   meter.style.width = "0%";

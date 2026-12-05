@@ -111,7 +111,8 @@ async def voice_ws(ws: WebSocket):
         """Browser frames in. JSON: {"type":"audio","data":"<b64 pcm16 16k>"}."""
         while True:
             msg = await ws.receive_json()
-            if msg.get("type") == "audio" and msg.get("data"):
+            mtype = msg.get("type")
+            if mtype == "audio" and msg.get("data"):
                 raw = base64.b64decode(msg["data"])
                 frames["n"] += 1
                 frames["bytes"] += len(raw)
@@ -121,7 +122,9 @@ async def voice_ws(ws: WebSocket):
                               "seconds": round(frames["n"] * 64 / 1000, 1)},
                              session=session_id)
                 await agent.send_audio(raw)
-            elif msg.get("type") == "ping":
+            elif mtype == "activity":
+                await agent.send_activity(msg.get("state", ""))
+            elif mtype == "ping":
                 await safe_send({"type": "pong"})
 
     pump_task = asyncio.create_task(pump_out())

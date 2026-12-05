@@ -62,6 +62,17 @@ class LiveAgent:
             ),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
+            # gemini-3.8-live on Vertex: server-side auto VAD never fires for
+            # realtime input. The browser energy gate decides speech
+            # boundaries and signals them explicitly. START_OF_ACTIVITY_
+            # INTERRUPTS gives real barge-in: user activity while the model
+            # is speaking interrupts it.
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    disabled=True
+                ),
+                activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+            ),
             session_resumption=types.SessionResumptionConfig(
                 handle=self.resumption_handle
             ) if self.resumption_handle else None,
@@ -99,20 +110,64 @@ class LiveAgent:
         )
         return True
 
+    async def send_activity(self, state: str) -> bool:
+        """Explicit user-activity boundary from the browser gate.
+
+        state: "start" when the gate opens (user starts speaking),
+               "end" when the gate closes (user stops speaking).
+        With auto VAD disabled, these signals define the user turn and
+        enable barge-in (start of activity interrupts the model).
+        """
+        if self.session is None or self.closed:
+            return False
+        if state == "start":
+            await self.session.send_realtime_input(
+                activity_start=types.ActivityStart()
+            )
+            bus.emit("activity", {"state": "start"}, session=self.session_id)
+        elif state == "end":
+            await self.session.send_realtime_input(
+                activity_end=types.ActivityEnd()
+            )
+            bus.emit("activity", {"state": "end"}, session=self.session_id)
+        else:
+            return False
+        return True
+
     def _emit(self, type_, payload=None):
         self.out_q.put_nowait({"type": type_, "payload": payload or {}})
 
     async def receive_loop(self):
-        """Reads Live API messages forever, pushes JSON events + audio to out_q."""
-        async for msg in self.session.receive():
+        """Reads Live messages until the socket truly closes.
+
+        The SDK's receive() ends one *interaction* (it breaks on
+        turn_complete / interaction idle). A tool-call turn "completes"
+        while waiting for our function response, so the model's final
+        answer arrives in the NEXT receive() call. Re-enter until the
+        websocket itself closes.
+        """
+        while not self.closed:
+            got_any = False
             try:
-                result = self._process(msg)
-                if result is not None:
-                    await result
-            except Exception as e:  # one bad message must not kill the session
-                self._emit("error", {"message": f"live message error: {e}",
-                                     "message_type": type(msg).__name__})
-        self.closed = True
+                async for msg in self.session.receive():
+                    got_any = True
+                    try:
+                        result = self._process(msg)
+                        if result is not None:
+                            await result
+                    except Exception as e:  # one bad message must not kill us
+                        self._emit("error",
+                                   {"message": f"live message error: {e}",
+                                    "message_type": type(msg).__name__})
+            except asyncio.TimeoutError:
+                pass
+            except Exception as e:
+                self.closed = True
+                self._emit("session_closed", {"reason": f"connection error: {e}"})
+                return
+            if not got_any:
+                # iterator ended without yielding anything; avoid a hot loop
+                await asyncio.sleep(0.05)
         self._emit("session_closed", {"reason": "server stream ended"})
 
     def _process(self, msg):

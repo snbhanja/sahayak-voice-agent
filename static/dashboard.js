@@ -71,6 +71,7 @@ async function tick() {
     else if (e.type === "latency") detail = p.first_audio_ms + " ms";
     else if (e.type === "audio_frames") detail = `${p.frames} frames (~${p.seconds}s of mic audio received)`;
     else if (e.type === "audio_summary") detail = `${p.frames} frames / ${p.seconds}s total`;
+    else if (e.type === "activity") detail = p.state === "start" ? "user started speaking" : "turn ended, processing";
     else if (e.type === "work_order") detail = (p.result || p).work_order_id || "";
     else if (e.type === "escalation") detail = (p.result || p).escalation_id || "";
     else if (e.type === "kb_entry") detail = (p.result || p).title || "";
