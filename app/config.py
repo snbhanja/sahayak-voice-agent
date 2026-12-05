@@ -49,6 +49,24 @@ PORT = int(os.getenv("PORT", "8080"))
 TOP_K = int(os.getenv("TOP_K", "3"))
 
 
+def _load_vertex_credentials():
+    """Explicit service-account credentials from GOOGLE_APPLICATION_CREDENTIALS.
+
+    Passing credentials explicitly avoids the SDK's own credential resolution,
+    which fails with invalid_grant on some service account keys. Returns None on
+    Cloud Run where the attached service account (ADC) is already correct.
+    """
+    path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if path and os.path.exists(path):
+        import google.auth
+
+        creds, _ = google.auth.load_credentials_from_file(
+            path, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        return creds
+    return None
+
+
 def make_client():
     """Create a google-genai client based on the auth mode."""
     from google import genai
@@ -60,7 +78,10 @@ def make_client():
                 "Set it in the environment or use GEMINI_API_KEY instead."
             )
         return genai.Client(
-            vertexai=True, project=VERTEX_PROJECT, location=VERTEX_LOCATION
+            vertexai=True,
+            project=VERTEX_PROJECT,
+            location=VERTEX_LOCATION,
+            credentials=_load_vertex_credentials(),
         )
     if GEMINI_API_KEY:
         return genai.Client(api_key=GEMINI_API_KEY)
@@ -75,5 +96,10 @@ def make_embed_client():
     from google import genai
 
     if USE_VERTEXAI:
-        return genai.Client(vertexai=True, project=VERTEX_PROJECT, location="us-central1")
+        return genai.Client(
+            vertexai=True,
+            project=VERTEX_PROJECT,
+            location="us-central1",
+            credentials=_load_vertex_credentials(),
+        )
     return make_client()
