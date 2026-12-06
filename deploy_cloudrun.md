@@ -48,6 +48,18 @@ gcloud run deploy sahayak \
   --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=sahayak-hack-123,GOOGLE_CLOUD_LOCATION=asia-south1,LIVE_MODEL=gemini-3.8-live
 ```
 
+The first lines must say **"Building using Dockerfile"**. If they say
+"Building using Buildpacks", you are not in the repo folder: run `ls` (you
+must see `Dockerfile`, `requirements.txt`, `app`, `static`), `cd` into the
+cloned folder and deploy again. If the build still fails, read the error:
+
+```bash
+gcloud builds log BUILD-ID --region asia-south1 | tail -n 40
+```
+
+(The build id is in the error message. The "Artifact Registry repository
+will be created" question on the first deploy: answer Y, it is normal.)
+
 What each setting is for:
 
 | Setting | Why |
