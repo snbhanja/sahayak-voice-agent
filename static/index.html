@@ -5,17 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Sahayak · Plant Floor Voice Agent</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <header>
-  <div class="brand">
-    <span class="logo">SAHAYAK</span>
-    <span class="sub">plant floor voice agent</span>
+  <div class="chat-head">
+    <div class="avatar" aria-hidden="true"><span>S</span></div>
+    <div class="head-text">
+      <div class="name">Sahayak</div>
+      <div id="head-sub" class="sub">plant floor voice agent</div>
+    </div>
   </div>
   <div class="hud">
-    <div class="hud-item"><span class="hud-label">answer in</span><span id="hud-lat" class="hud-val">–</span></div>
-    <div class="hud-item"><span class="hud-label">median</span><span id="hud-p50" class="hud-val">–</span></div>
+    <div class="hud-item"><span class="hud-label">answer in</span><span id="hud-lat" class="hud-val">...</span></div>
+    <div class="hud-item optional"><span class="hud-label">median</span><span id="hud-p50" class="hud-val">...</span></div>
     <div class="hud-item"><span class="hud-label">interrupts</span><span id="hud-barge" class="hud-val">0</span></div>
     <div id="status-dot" class="dot off"></div>
   </div>
@@ -26,34 +29,38 @@
 </main>
 
 <section id="stage">
-  <div class="stage-row">
-    <div id="orb" class="orb gray"><div class="orb-core"></div></div>
-    <div class="stage-text">
-      <div id="state-label">Connecting</div>
-      <div id="state-hint">opening the voice session</div>
+  <div class="wrap">
+    <div class="stage-row">
+      <div id="orb" class="orb gray"><div class="orb-core"></div></div>
+      <div class="stage-text">
+        <div id="state-label">Connecting</div>
+        <div id="state-hint">opening the voice session</div>
+      </div>
     </div>
+    <div id="mic-meter"><div id="mic-meter-fill"></div></div>
+    <div id="echo-hint">Sahayak's voice is reaching your mic. Use earbuds or lower the speaker volume.</div>
   </div>
-  <div id="mic-meter"><div id="mic-meter-fill"></div></div>
-  <div id="echo-hint">Sahayak's voice is reaching your mic. Use earbuds or lower the speaker volume.</div>
 </section>
 
 <footer>
-  <div class="controls">
-    <button id="btn-mic" class="btn big" disabled>Connecting</button>
-    <button id="btn-stop" class="btn stop" disabled>Interrupt</button>
-    <button id="btn-noise" class="btn">Noise</button>
+  <div class="wrap">
+    <div class="controls">
+      <button id="btn-mic" class="btn big" disabled>Connecting</button>
+      <button id="btn-stop" class="btn stop" disabled>Interrupt</button>
+      <button id="btn-noise" class="btn">Noise</button>
+    </div>
+    <form id="text-form" class="textrow" autocomplete="off">
+      <input id="text-input" type="text" maxlength="400" placeholder="or type your question">
+      <button class="btn" type="submit">Send</button>
+    </form>
+    <div class="hintrow">
+      <span class="hint">Hinglish / Hindi / Tamil / English · <a href="/dashboard" target="_blank">ops dashboard</a></span>
+    </div>
+    <div id="dbg" class="dbgline">&nbsp;</div>
   </div>
-  <form id="text-form" class="textrow" autocomplete="off">
-    <input id="text-input" type="text" maxlength="400" placeholder="or type your question">
-    <button class="btn" type="submit">Send</button>
-  </form>
-  <div class="hintrow">
-    <span class="hint">Hinglish / Hindi / Tamil / English · <a href="/dashboard" target="_blank">ops dashboard</a></span>
-  </div>
-  <div id="dbg" class="dbgline">&nbsp;</div>
 </footer>
 
 <script src="/static/vad.js"></script>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>

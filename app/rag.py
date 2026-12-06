@@ -220,9 +220,23 @@ def _cos(a, b, nb):
     return sum(x * y for x, y in zip(a, b)) / nb
 
 
+_CODE_RE = re.compile(r"^([a-z]+)-(\d+)(?:-(hindi|tamil|english))?", re.I)
+_NAMED = {"safety-loto": "Safety manual", "wiki-line3-layout": "Plant wiki: Line 3 layout",
+          "wiki-spares": "Plant wiki: spare parts"}
+
+
+def doc_code(doc_id: str) -> str:
+    """Short name to say aloud: sop-217-belt-tension -> SOP-217, ticket-1012 -> TK-1012."""
+    m = _CODE_RE.match(doc_id)
+    if m:
+        prefix = "TK" if m.group(1).lower() == "ticket" else m.group(1).upper()
+        return f"{prefix}-{m.group(2)}"
+    return _NAMED.get(doc_id, doc_id)
+
+
 def _pack(i, score):
     c = _docs[i]
-    return {"doc_id": c.doc_id, "title": c.title, "source": c.source,
+    return {"doc_id": c.doc_id, "code": doc_code(c.doc_id), "title": c.title, "source": c.source,
             "language": c.language, "section": c.section,
             "text": c.text[:700], "score": round(score, 3)}
 

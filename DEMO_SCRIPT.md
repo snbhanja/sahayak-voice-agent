@@ -28,7 +28,7 @@ Say: "Line 3 pe E-217 error aa gaya hai, kya karna hai?"
 Sahayak (about 1 s after you stop): "SOP-217 ke hisaab se, error code E-217 ka
 matlab hai ki belt tension sahi nahi hai. Line apne aap ruk gayi hai taaki belt
 kharab na ho. Kya aap tension reset karne ka procedure shuru karna chahte hain?"
-Green citation chips show SOP-217.
+A green Sources card under her answer shows SOP-217.
 
 **3. Interrupt her (about 14 s)**
 Say: "Haan, procedure batao." She starts the steps.
@@ -44,9 +44,11 @@ Sahayak answers in Tamil: "BELT-T280 ஸ்டாக்ல இருக்கு
 **5. Act, but only after your yes (about 18 s)**
 Say: "Iske liye work order bana do."
 Sahayak: "Main Line 3 par BELT-T280 ko replace karne ke liye ek naya work order
-bana rahi hoon. Kya aap confirm karte hain?" (nothing is written yet)
-Say: "Haan, confirm karo."
-Sahayak: "Work order WO-4823 create kar diya gaya hai." The dashboard shows it.
+bana rahi hoon. Kya aap confirm karte hain?" (nothing is written yet). A card
+under her line shows the details with Yes and No buttons.
+Say: "Haan, confirm karo." (or tap **Yes, confirm** on the card.)
+Sahayak: "Work order WO-4823 create kar diya gaya hai." A green card under her
+line shows the work order, and the dashboard lists it.
 
 **6. Result (8 s)**
 Show the dashboard: answer time, interrupts handled, tokens, work orders.

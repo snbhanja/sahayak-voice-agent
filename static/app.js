@@ -22,6 +22,7 @@ const dbg = document.getElementById("dbg");
 const echoHint = document.getElementById("echo-hint");
 const textForm = document.getElementById("text-form");
 const textInput = document.getElementById("text-input");
+const headSub = document.getElementById("head-sub");
 
 /* ================= state machine ================= */
 const STATES = {
@@ -44,6 +45,7 @@ function setState(name, hintOverride) {
   stateLabel.textContent = s.label;
   stateLabel.className = name;
   stateHint.textContent = hintOverride || s.hint;
+  updateTyping(name);
 }
 
 /* ================= globals ================= */
@@ -222,7 +224,7 @@ function onFrame(data) {
     for (const f of preroll) sendAudio(f);
     sendActivity("start");
     turnDone = false;
-    hidePartialModel();
+    if (!cutModel("interrupted")) pendingAttach = [];
     setState("listening");
   }
   if (ev.ended) {
@@ -241,7 +243,7 @@ function onFrame(data) {
   const now = performance.now();
   if (!saidMicLive && framesSeen === 30) {
     saidMicLive = true;
-    sysmsg(`mic live (${micMode}, ${captureCtx.sampleRate} Hz)`);
+    sysmsg("mic is on, speak your question");
   }
   if (!saidQuiet && framesSeen === 400 && framesSent === 0) {
     saidQuiet = true;
@@ -284,7 +286,7 @@ let dropTurn = false;
 function tapInterrupt() {
   if (!sessionReady || !play.on) return;
   stopAll();
-  hidePartialModel();
+  if (!cutModel("stopped")) pendingAttach = [];
   dropTurn = true;
   turnDone = false;
   if (gate.isOpen()) return;          // the technician is already talking
@@ -380,7 +382,7 @@ function onPcm(buffer) {
   play.totalS += buf.duration;
   play.sources.add(src);
   if (fresh) {
-    hidePartialModel();
+    dropStalePartial();          // captions left over from an older turn
     setState("speaking");
   }
 }
@@ -438,8 +440,43 @@ function toggleNoise() {
 }
 
 /* ================= feed widgets ================= */
+/* A chat layout: Sahayak's lines on the left under her picture, the
+ * technician's lines on the right. Source chips and action cards arrive
+ * before her answer does, so they wait and then sit under her line. */
 function scrollFeed() {
   feed.parentElement.scrollTop = feed.parentElement.scrollHeight;
+}
+
+function clock() {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/* One chat row. Rows from the same side that follow each other form a group:
+ * the picture shows once and the bubbles sit close together. */
+let lastSide = "", lastRowAt = 0;
+function newRow(side) {
+  const group = side === lastSide && performance.now() - lastRowAt < 180000;
+  const row = document.createElement("div");
+  row.className = "msg " + side + (group ? " group" : " first");
+  if (side === "model") {
+    const av = document.createElement("div");
+    av.className = "avatar" + (group ? " ghost" : "");
+    av.innerHTML = "<span>S</span>";
+    row.appendChild(av);
+  }
+  const stack = document.createElement("div");
+  stack.className = "stack";
+  row.appendChild(stack);
+  feed.appendChild(row);
+  lastSide = side;
+  lastRowAt = performance.now();
+  return { row, stack };
+}
+
+function dropRow(el) {
+  const row = el.closest(".msg");
+  if (row && row.parentNode === feed) row.remove();
+  lastSide = "";
 }
 
 function sysmsg(text, isError) {
@@ -447,60 +484,217 @@ function sysmsg(text, isError) {
   el.className = "sysmsg" + (isError ? " interrupted" : "");
   el.textContent = text;
   feed.appendChild(el);
+  lastSide = "";
   scrollFeed();
 }
 
-function bubble(role, text, partial, cls) {
+function dateChip(text) {
   const el = document.createElement("div");
-  el.className = "bubble " + role + (partial ? " partial" : "") + (cls ? " " + cls : "");
-  const who = document.createElement("div");
-  who.className = "who";
-  who.textContent = role === "user" ? "you" : "sahayak";
-  const body = document.createElement("div");
-  body.textContent = text;
-  el.appendChild(who); el.appendChild(body);
+  el.className = "datechip";
+  el.textContent = text;
   feed.appendChild(el);
   scrollFeed();
+}
+
+const MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0H3a9 9 0 0 0 8 8.94V22h2v-2.06A9 9 0 0 0 21 11z"/></svg>';
+
+/* small grey line in the corner of a finished bubble: time, a mic icon for
+ * spoken lines, and a short tag such as "echo" or "interrupted" */
+function addMeta(el, spoken, tag) {
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  if (tag) {
+    const t = document.createElement("span");
+    t.className = "tag";
+    t.textContent = tag;
+    meta.appendChild(t);
+  }
+  if (spoken) meta.insertAdjacentHTML("beforeend", MIC_ICON);
+  const time = document.createElement("span");
+  time.className = "time";
+  time.textContent = clock();
+  meta.appendChild(time);
+  el.querySelector(".body").appendChild(meta);
+}
+
+function setBubbleText(el, text) { el.querySelector(".txt").textContent = text; }
+
+function bubble(role, text, partial, cls, spoken) {
+  const { stack } = newRow(role);
+  const el = document.createElement("div");
+  el.className = "bubble " + role + (partial ? " partial" : "") + (cls ? " " + cls : "");
+  el.innerHTML = '<div class="body"><span class="txt"></span></div>';
+  setBubbleText(el, text);
+  stack.appendChild(el);
+  if (!partial) addMeta(el, spoken, cls === "echo" ? "echo" : "");
+  if (role === "user" && !partial) {
+    closeConfirmCards();
+    removeChips();
+  }
+  scrollFeed();
   return el;
+}
+
+/* a live bubble becomes final, in the same row, so picture and spacing stay */
+function finishBubble(el, text, spoken, tag) {
+  el.classList.remove("partial");
+  if (text) setBubbleText(el, text);
+  addMeta(el, spoken, tag);
+  return el;
+}
+
+/* "Sahayak is thinking" sign with three dots, shown while she works */
+let typingRow = null, typingLabel = null, typingTimer = 0, typingText = "thinking";
+const TOOL_TYPING = {
+  search_knowledge: "looking up the SOPs...",
+  check_inventory: "checking stock...",
+  list_work_orders: "checking work orders...",
+  propose_action: "preparing the details for your yes...",
+  log_fault: "logging the fault...",
+  create_work_order: "creating the work order...",
+  resolve_work_order: "closing the work order...",
+  escalate_to_engineer: "calling the senior engineer...",
+  save_kb_entry: "saving the fix...",
+};
+function showTyping() {
+  if (!typingRow) {
+    const { row, stack } = newRow("model");
+    row.classList.add("typing");
+    const b = document.createElement("div");
+    b.className = "bubble typing";
+    b.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="tlabel"></span>';
+    stack.appendChild(b);
+    typingRow = row;
+    typingLabel = b.querySelector(".tlabel");
+  }
+  typingLabel.textContent = typingText;
+  scrollFeed();
+}
+function hideTyping() {
+  if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
+  if (!typingRow) return;
+  typingRow.remove();
+  typingRow = null;
+  typingLabel = null;
+  lastSide = "";
+}
+function updateTyping(state) {
+  if (state !== "thinking") { hideTyping(); return; }
+  if (typingRow) { typingLabel.textContent = typingText; return; }
+  // wait a moment, so very fast answers do not make the sign flash
+  if (!typingTimer) typingTimer = setTimeout(() => { typingTimer = 0; showTyping(); }, 250);
+}
+
+let partialUser = null, partialModel = null, partialModelText = "";
+let echoHintTimer = 0, greeted = false;
+
+function hidePartialModel() {
+  if (partialModel) dropRow(partialModel);
+  partialModel = null;
+  partialModelText = "";
+}
+
+/* she was interrupted or stopped: keep what she said so far, faded and
+ * tagged, and hang the cards of that answer under it */
+function cutModel(tag) {
+  if (!partialModel) return null;
+  const el = partialModel;
+  partialModel = null;
+  partialModelText = "";
+  if (!el.querySelector(".txt").textContent.trim()) { dropRow(el); return null; }
+  el.classList.remove("partial");
+  el.classList.add("cut");
+  addMeta(el, false, tag);
+  lastModelStack = el.closest(".stack");
+  flushAttach(true);
+  return el;
+}
+
+/* Cards (sources, actions) reach the browser before her answer does. They
+ * wait here and are placed under her newest line of the same turn. */
+let pendingAttach = [], lastModelStack = null;
+let turnSeq = 0;                 // counts the technician's turns
+
+function newUserTurn() {         // a new technician line starts a new turn
+  lastModelStack = null;
+  pendingAttach = [];
+  turnSeq++;
+}
+
+function dropStalePartial() {    // live captions that belong to an older turn
+  if (partialModel && partialModel.turnSeq !== turnSeq) hidePartialModel();
+}
+
+function flushAttach(force) {
+  if (!pendingAttach.length) return;
+  let stack = lastModelStack || (partialModel && partialModel.closest(".stack"));
+  if (!stack) {
+    if (!force) return;
+    stack = newRow("model").stack;   // the turn ended and she said nothing
+  }
+  for (const node of pendingAttach) stack.appendChild(node);
+  pendingAttach = [];
+  scrollFeed();
+}
+
+/* "sop-217-belt-tension" -> "SOP-217", "ticket-1012" -> "TK-1012" */
+function sourceCode(id) {
+  const m = /^([a-z]+)-(\d+)(?:-(hindi|tamil|english))?/i.exec(id || "");
+  if (!m) return "";
+  return (m[1].toLowerCase() === "ticket" ? "TK" : m[1].toUpperCase()) + "-" + m[2];
 }
 
 function citationsUI(results) {
   if (!results || !results.length) return;
   const wrap = document.createElement("div");
-  wrap.className = "citations";
+  wrap.className = "attach citations";
   const label = document.createElement("div");
-  label.className = "lbl";
-  label.textContent = "grounded in:";
+  label.className = "t";
+  label.textContent = results.length === 1 ? "Source" : "Sources";
   wrap.appendChild(label);
-  for (const r of results) {
+  for (const r of results.slice(0, 3)) {
+    const code = sourceCode(r.doc_id);
+    let rest = String(r.title || "").trim();
+    if (code && rest.toLowerCase().includes(code.toLowerCase())) {
+      // the title repeats the code ("SOP-217 Conveyor..."): show the code once
+      rest = rest.replace(new RegExp("\\b" + code + "\\b", "i"), "").replace(/^[\s:·-]+/, "").trim();
+    }
+    if (!rest && code) rest = String(r.doc_id || "");
     const chip = document.createElement("div");
     chip.className = "cite-chip";
-    chip.innerHTML = "<b>" + esc(r.doc_id || "") + "</b> &nbsp;" + esc(r.title || "") +
-      " · " + esc(r.section || "");
+    chip.innerHTML = (code ? "<b>" + esc(code) + "</b>" : "") + esc(rest) +
+      (r.section ? " · " + esc(r.section) : "");
     wrap.appendChild(chip);
   }
-  feed.appendChild(wrap);
-  scrollFeed();
+  pendingAttach.push(wrap);
+  flushAttach(false);
 }
 
-function actionCard(p) {
-  const el = document.createElement("div");
-  el.className = "action-card" + (p.held ? " held" : "");
-  const t = document.createElement("div");
-  t.className = "t";
-  const a = p.args || {};
-  t.textContent = p.held ? "waiting for your yes · " + p.tool
-    : p.tool === "propose_action" ? "confirm · " + (a.action || "")
-    : "action · " + p.tool;
-  const body = document.createElement("div");
-  body.className = "mono";
-  body.textContent = p.held ? "held until you confirm: " + describeArgs(p.args)
-    : p.tool === "propose_action"
-      ? "Sahayak will do this only after you say yes: " + (a.summary || describeArgs(a.args))
-      : summarizeAction(p);
-  el.appendChild(t); el.appendChild(body);
-  feed.appendChild(el);
-  scrollFeed();
+const WRITE_TOOLS = new Set(["log_fault", "create_work_order", "resolve_work_order", "save_kb_entry"]);
+const TOOL_TITLES = {
+  check_inventory: "Stock check",
+  list_work_orders: "Open work orders",
+  log_fault: "Fault logged",
+  create_work_order: "Work order created",
+  resolve_work_order: "Work order closed",
+  escalate_to_engineer: "Engineer called",
+  save_kb_entry: "Saved to knowledge base",
+};
+const ACTION_NAMES = {
+  create_work_order: "New work order", log_fault: "Log a fault", resolve_work_order: "Close work order",
+  escalate_to_engineer: "Call an engineer", save_kb_entry: "Save to knowledge base",
+};
+const ARG_LABELS = {
+  machine_id: "machine", error_code: "error", part_id: "part", work_order_id: "work order",
+  severity: "severity", priority: "priority", issue: "issue", title: "title",
+  description: "note", note: "note", quantity: "qty", reason: "reason",
+};
+
+/* "machine: Line 3 · priority: normal" (one value can be left out) */
+function prettyArgs(a, skip) {
+  return Object.entries(a || {})
+    .filter(([k, v]) => v && String(v) !== skip)
+    .map(([k, v]) => (ARG_LABELS[k] || k.replace(/_/g, " ")) + ": " + v).join(" · ");
 }
 
 function describeArgs(a) {
@@ -535,15 +729,103 @@ function summarizeAction(p) {
   }
 }
 
-function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-
-let partialUser = null, partialModel = null, partialModelText = "";
-let echoHintTimer = 0;
-
-function hidePartialModel() {
-  if (partialModel) { partialModel.remove(); partialModel = null; }
-  partialModelText = "";
+function actionCard(p) {
+  const a = p.args || {};
+  const propose = p.tool === "propose_action";
+  const done = WRITE_TOOLS.has(p.tool) && !p.held;
+  const el = document.createElement("div");
+  el.className = "attach action-card" + (p.held ? " held" : propose ? " confirm" : done ? " done" : "");
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = p.held ? "Held until you say yes" : propose ? "Confirm action" : (TOOL_TITLES[p.tool] || "Action");
+  const body = document.createElement("div");
+  body.className = "a-body";
+  const d = a.args || {};
+  const main = d.issue || d.title || d.description || d.reason || "";
+  body.textContent = p.held
+    ? "Nothing is written yet. Say yes to go ahead: " + describeArgs(p.args)
+    : propose ? [ACTION_NAMES[a.action] || "", main || a.summary || describeArgs(d)]
+        .filter(Boolean).join(": ")
+    : summarizeAction(p);
+  el.appendChild(t);
+  el.appendChild(body);
+  if (propose) {
+    const meta = document.createElement("div");
+    meta.className = "a-meta";
+    meta.textContent = prettyArgs(d, main);
+    if (meta.textContent) el.appendChild(meta);
+    const btns = document.createElement("div");
+    btns.className = "a-btns";
+    for (const [label, cls, reply] of [["Yes, confirm", "yes", "Haan, confirm karo"],
+                                       ["No, cancel", "no", "Nahi, cancel karo"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn " + cls;
+      b.textContent = label;
+      b.onclick = () => answerCard(el, b, reply);
+      btns.appendChild(b);
+    }
+    el.appendChild(btns);
+  }
+  pendingAttach.push(el);
+  flushAttach(false);
 }
+
+/* the technician tapped a button: it is sent as a typed line */
+function answerCard(card, btn, reply) {
+  if (card.classList.contains("answered") || card.classList.contains("closed")) return;
+  card.classList.add("answered");
+  btn.classList.add("picked");
+  submitText(reply);
+}
+
+/* the technician answered by voice or by typing: the buttons are of no use now */
+function closeConfirmCards() {
+  for (const c of document.querySelectorAll(".action-card.confirm")) {
+    if (!c.classList.contains("done")) c.classList.add("closed");
+  }
+}
+
+/* the write went through after a yes: mark the request card as done */
+function markConfirmDone() {
+  const cards = document.querySelectorAll(".action-card.confirm:not(.done)");
+  const c = cards[cards.length - 1];
+  if (!c || (!c.classList.contains("closed") && !c.classList.contains("answered"))) return;
+  c.classList.add("done");
+  c.querySelector(".t").textContent = "Done after your yes";
+}
+
+const REGION_NAMES = {
+  "asia-south1": "Mumbai", "asia-southeast1": "Singapore", "us-central1": "Iowa",
+  "us-east4": "N. Virginia", "europe-west1": "Belgium", "europe-west4": "Netherlands",
+};
+function regionName(loc) { return REGION_NAMES[loc] || loc || "Vertex AI"; }
+
+const QUICK_ASKS = ["E-217 error ka solution kya hai?", "BELT-T280 ka stock kitna hai?",
+                    "Line 3 pe kaunse work order open hain?"];
+function greet() {
+  dateChip("Today");
+  bubble("model", "Namaste! Main Sahayak hoon. Mic start karke apna sawaal boliye, ya yahin type karein.",
+         false, "hello");
+  const chips = document.createElement("div");
+  chips.id = "quick-asks";
+  chips.className = "chips";
+  for (const q of QUICK_ASKS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = q;
+    b.onclick = () => submitText(q);
+    chips.appendChild(b);
+  }
+  feed.appendChild(chips);
+  scrollFeed();
+}
+function removeChips() {
+  const c = document.getElementById("quick-asks");
+  if (c) c.remove();
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 function showEchoHint() {
   if (!echoHint) return;
@@ -571,40 +853,64 @@ function handleMsg(m) {
       btnMic.disabled = false;
       btnStop.disabled = false;
       btnMic.textContent = micOn ? "Stop mic" : "Start mic";
+      if (headSub && p.model) headSub.textContent = p.model + " · " + regionName(p.location);
+      if (!greeted) { greeted = true; greet(); }
       if (p.reconnect) sysmsg(`conversation restored (${p.reconnect})`);
       setState(micOn ? "ready" : "micoff",
                `${p.model} in ${p.location || "Vertex AI"}, ${micOn ? "speak now" : "press Start mic and speak"}`);
       break;
     case "audio_start":
+      hideTyping();
       break;
     case "user_transcript_partial":
-      if (!partialUser) partialUser = bubble("user", p.text, true);
-      else partialUser.lastChild.textContent = p.text;
+      if (!partialUser) { newUserTurn(); partialUser = bubble("user", p.text, true); }
+      else setBubbleText(partialUser, p.text);
       break;
-    case "user_transcript":
-      if (partialUser) { partialUser.remove(); partialUser = null; }
-      bubble("user", p.text, false, p.echo ? "echo" : "");
-      if (p.echo) {
+    case "user_transcript": {
+      const echo = !!p.echo;
+      if (partialUser) {
+        finishBubble(partialUser, p.text, true, echo ? "echo" : "");
+        partialUser.classList.toggle("echo", echo);
+      } else {
+        newUserTurn();
+        bubble("user", p.text, false, echo ? "echo" : "", true);
+      }
+      partialUser = null;
+      if (echo) {
         sysmsg("that was Sahayak's own voice coming back into the mic", true);
         showEchoHint();
       }
       break;
+    }
     case "model_transcript_partial":
-      if (!partialModel) partialModel = bubble("model", "", true);
+      hideTyping();
+      if (!partialModel) { partialModel = bubble("model", "", true); partialModel.turnSeq = turnSeq; }
       partialModelText += p.text;
-      partialModel.lastChild.textContent = partialModelText;
+      setBubbleText(partialModel, partialModelText);
       break;
     case "model_transcript":
-      hidePartialModel();
-      if (p.text) bubble("model", p.text);
+      typingText = "thinking";
+      if (partialModel) {
+        finishBubble(partialModel, p.text, false, "");
+      } else if (p.text) {
+        partialModel = bubble("model", p.text);
+      }
+      if (partialModel) {
+        lastModelStack = partialModel.closest(".stack");
+        flushAttach(false);
+      }
+      partialModel = null;
+      partialModelText = "";
       break;
     case "citations":
       citationsUI(p.results);
       break;
     case "tool_call":
-      setState("thinking", "running " + p.name + " ...");
+      typingText = TOOL_TYPING[p.name] || "working on it...";
+      setState("thinking", typingText);
       break;
     case "action":
+      if (!p.held && WRITE_TOOLS.has(p.tool)) markConfirmDone();
       actionCard(p);
       break;
     case "latency":
@@ -612,7 +918,7 @@ function handleMsg(m) {
       break;
     case "interrupted":
       stopAll();
-      hidePartialModel();
+      if (!cutModel("interrupted")) pendingAttach = [];   // that answer will not come
       turnDone = false;
       turnDoneAt = 0;
       sysmsg("interrupted, listening to you");
@@ -622,8 +928,17 @@ function handleMsg(m) {
       break;
     case "turn_complete":
       if (uiState === "listening") break;   // this completes the answer that was interrupted
+      typingText = "thinking";
+      hideTyping();
       turnDone = true;
       turnDoneAt = performance.now();
+      if (partialModel) {                    // no final line came: keep what she said
+        finishBubble(partialModel, "", false, "");
+        lastModelStack = partialModel.closest(".stack");
+        partialModel = null;
+        partialModelText = "";
+      }
+      flushAttach(true);
       if (dropTurn) {
         dropTurn = false;
         if (micOn) setState("ready", "ready for your next question");
@@ -671,17 +986,22 @@ btnMic.onclick = () => {
 };
 btnStop.onclick = tapInterrupt;
 btnNoise.onclick = toggleNoise;
-textForm.onsubmit = (e) => {
-  e.preventDefault();
-  const text = textInput.value.trim();
-  if (!text || !sessionReady) return;
-  textInput.value = "";
-  bubble("user", text);
+/* a typed line or a tapped quick question: shown on the right, then sent */
+function submitText(value) {
+  const text = (value || "").trim();
+  if (!text || !sessionReady) return false;
   stopAll();
+  newUserTurn();
+  bubble("user", text);
   dropTurn = false;
   turnDone = false;
   send({ type: "text", text });
   setState("thinking");
+  return true;
+}
+textForm.onsubmit = (e) => {
+  e.preventDefault();
+  if (submitText(textInput.value)) textInput.value = "";
 };
 setInterval(() => send({ type: "ping" }), 10000);
 window.onerror = (msg) => sysmsg("page error: " + msg, true);

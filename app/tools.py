@@ -51,9 +51,10 @@ def tool_schemas(blocking=True):
         _fd(
             "search_knowledge",
             "Search the plant knowledge base (SOPs, past tickets, wikis) in any language and "
-            "returns the matching sections with their document id. Invocation condition: the "
-            "technician asks about a machine, an error code, a repair step, a spare part or a "
-            "procedure. Use it before answering, and name the document id and section first.",
+            "returns the matching sections with a short code such as SOP-217. Invocation "
+            "condition: the technician asks about a machine, an error code, a repair step, a spare "
+            "part or a procedure. Use it before answering, and say that code and the section "
+            "first. Say the code, never the full document id.",
             {"query": {"type": "string",
                        "description": "What to look for. Include the error code or machine name."}},
             ["query"], blocking),

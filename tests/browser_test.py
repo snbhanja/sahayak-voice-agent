@@ -33,6 +33,7 @@ LINES = {
     "stock": "Belt T 280 ka stock kitna hai?",
 }
 TEXT_LONG = "Hydraulic system mein pressure low dikh raha hai, pehle kya check karun? Full steps batao."
+TEXT_KNOW = "Line 3 pe E-217 error aa gaya hai, kya karna hai?"
 
 results = []
 
@@ -152,11 +153,11 @@ setInterval(() => {
 
 
 def model_bubbles(page):
-    return page.evaluate("[...document.querySelectorAll('.bubble.model:not(.partial)')].map(b => b.lastChild.textContent)")
+    return page.evaluate("[...document.querySelectorAll('.bubble.model:not(.partial):not(.cut)')].map(b => b.querySelector('.txt').textContent)")
 
 
 def user_bubbles(page):
-    return page.evaluate("[...document.querySelectorAll('.bubble.user:not(.partial)')].map(b => b.lastChild.textContent + (b.classList.contains('echo') ? ' [echo]' : ''))")
+    return page.evaluate("[...document.querySelectorAll('.bubble.user:not(.partial)')].map(b => b.querySelector('.txt').textContent + (b.classList.contains('echo') ? ' [echo]' : ''))")
 
 
 def state(page):
@@ -197,6 +198,8 @@ def main():
         page.goto(URL)
         wait_for(page, "sessionReady === true", 45, "session ready")
         check("session ready, mic off state shown", state(page)["ui"] in ("micoff", "ready"), state(page)["ui"])
+        welcome = page.evaluate("({ hello: !!document.querySelector('.bubble.model.hello'), chips: document.querySelectorAll('#quick-asks button').length })")
+        check("chat opens with her welcome line and three quick questions", welcome["hello"] and welcome["chips"] == 3, str(welcome))
         page.click("#btn-mic")
         wait_for(page, "micOn && framesSeen > 60", 15, "mic frames")
         check("mic uses the AudioWorklet", state(page)["mode"] == "worklet", state(page)["mode"])
@@ -280,6 +283,76 @@ def main():
         check("she answers the new question (stock)",
               any(k in text for k in ("3", "three", "stock", "store", "उपलब्ध", "स्टोक")), text[:110])
         check("no page errors", not errors, str(errors)[:200])
+
+        # ---------------- D. chat screen ----------------
+        print("\nD. chat screen: your side, her side, cards under her line, confirm button")
+        page.evaluate("window.__t.mode = 'off';")
+        layout = page.evaluate("""(() => {
+          const box = (el) => el.getBoundingClientRect();
+          const feedBox = box(document.getElementById('feed'));
+          const users = [...document.querySelectorAll('.msg.user .bubble:not(.partial)')];
+          const models = [...document.querySelectorAll('.msg.model .bubble:not(.partial):not(.cut)')];
+          const lu = users[users.length - 1], lm = models[models.length - 1];
+          return {
+            userGap: Math.round(feedBox.right - box(lu).right),
+            modelGap: Math.round(box(lm).left - feedBox.left),
+            userWide: box(lu).width > feedBox.width * 0.9,
+            modelWide: box(lm).width > feedBox.width * 0.9,
+            times: !!lu.querySelector('.time') && !!lm.querySelector('.time'),
+            picture: !!lm.closest('.msg').querySelector('.avatar:not(.ghost)'),
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+            head: document.getElementById('head-sub').textContent,
+          };
+        })()""")
+        check("your lines sit on the right", 0 <= layout["userGap"] <= 20 and not layout["userWide"],
+              f"gap {layout['userGap']}px")
+        check("her lines sit on the left, after her picture",
+              layout["modelGap"] >= 40 and not layout["modelWide"], f"gap {layout['modelGap']}px")
+        check("every line shows the time and she has her picture", layout["times"] and layout["picture"])
+        check("no sideways scrolling on a phone screen", not layout["overflow"])
+        check("the header names the model and the region", "gemini" in layout["head"], layout["head"])
+
+        t0 = time.time()
+        ask_by_text(page, TEXT_KNOW)
+        wait_for(page, "turnDone && !play.on", 60, "answer finished")
+        sources = page.evaluate("""(() => {
+          const card = document.querySelector('.msg.model .attach.citations');
+          if (!card) return { under: false, after: false, text: "" };
+          const kids = [...card.parentElement.children];
+          const bubble = kids.filter((k) => k.classList.contains('bubble'))[0];
+          return { under: !!bubble && kids.indexOf(card) > kids.indexOf(bubble), after: true,
+                   text: card.textContent };
+        })()""")
+        check("the sources sit under her answer", sources["under"], sources["text"][:80])
+        check("source codes are shown once", "SOP-217 SOP-217" not in sources["text"], sources["text"][:80])
+
+        ask_by_text(page, "Iske liye work order bana do.")
+        wait_for(page, "document.querySelector('.action-card.confirm') !== null", 60, "confirm card")
+        where = page.evaluate("""(() => {
+          const card = document.querySelector('.action-card.confirm');
+          const kids = [...card.parentElement.children];
+          const bubble = kids.filter((k) => k.classList.contains('bubble'))[0];
+          return { under: !!bubble && kids.indexOf(card) > kids.indexOf(bubble),
+                   herSide: card.closest('.msg').classList.contains('model'),
+                   buttons: card.querySelectorAll('button').length };
+        })()""")
+        check("the confirm card sits under her line, on her side",
+              where["under"] and where["herSide"], str(where))
+        check("the card offers Yes and No buttons", where["buttons"] == 2, where["buttons"])
+        wait_for(page, "turnDone && !play.on", 60, "read-back finished")
+        page.click(".action-card.confirm .btn.yes")
+        wait_for(page, "document.querySelector('.action-card.done:not(.confirm)') !== null", 60, "work order card")
+        wait_for(page, "turnDone && !play.on", 60, "confirmation finished")
+        after = page.evaluate("""(() => {
+          const done = document.querySelector('.action-card.done:not(.confirm)');
+          const said = [...document.querySelectorAll('.bubble.user:not(.partial) .txt')].map((e) => e.textContent).pop();
+          return { text: done ? done.textContent : "", said: said,
+                   buttonsGone: !document.querySelector('.action-card.confirm.done .a-btns') ||
+                                getComputedStyle(document.querySelector('.action-card.confirm.done .a-btns')).display === 'none' };
+        })()""")
+        check("tapping Yes sends your yes as a line on your side", after["said"] == "Haan, confirm karo", after["said"])
+        check("the work order is created and marked done after your yes",
+              "WO-" in after["text"] and after["buttonsGone"], after["text"][:90])
         browser.close()
 
     print("\n=== summary ===")

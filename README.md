@@ -44,6 +44,10 @@ end of the technician's sentence to Sahayak's first sound.
   coming back into the mic, so her echo does not interrupt her.
 - The ops dashboard shows every transcript, citation, action, latency and
   interruption live, plus MTTR per work order.
+- The voice page is a real chat screen: your lines on the right, Sahayak's on
+  the left under her picture, the time on every line, a "thinking" sign while
+  she works, source and action cards under her answer, and Yes / No buttons on
+  a proposed action.
 
 ## Following Google's Live API guidance
 
@@ -73,7 +77,7 @@ app/
   cmms.py       mock CMMS: faults, work orders, inventory, escalations, KB, MTTR
   corpus/       11 SOP, ticket and wiki documents in English, Hindi and Tamil
 static/
-  app.js        voice UI state machine, playback, turn control
+  app.js        voice UI: chat screen, state machine, playback, turn control
   vad.js        echo-aware speech gate (pure logic, unit tested)
   pcm-worklet.js  mic capture worklet
   dashboard.*   ops dashboard
@@ -107,7 +111,7 @@ Tip: use earbuds on a phone. Google's own advice for Live API testing.
 .venv/bin/python tests/test_server.py     # guard, echo check, search (no network)
 node tests/vad_test.js                    # speech gate, 300 randomized echo runs
 .venv/bin/python scripts/e2e_test.py      # spoken scenarios against the real model
-python3 tests/browser_test.py             # headless Chrome, fake mic, echo, barge-in
+python3 tests/browser_test.py             # headless Chrome, fake mic, echo, barge-in, chat layout, confirm button
 ```
 
 ## Deploy
