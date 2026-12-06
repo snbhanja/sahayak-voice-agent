@@ -187,6 +187,19 @@
       return true;
     }
 
+    /* Close an open turn from outside (the app's stuck-turn watchdog).
+     * Keeps what was learned about the room and the user's voice. */
+    function forceEnd() {
+      if (state !== "speaking") return false;
+      state = "idle";
+      mustHear = false;
+      rearm = P.rearmS;
+      resetWindow();
+      var p70 = percentile(turnLevels, 0.7);
+      if (p70 > 0) userLevel = userLevel > 0 ? 0.5 * (userLevel + p70) : p70;
+      return true;
+    }
+
     function isOpen() { return state === "speaking"; }
 
     function info() {
@@ -216,7 +229,7 @@
     }
 
     return { step: step, info: info, reset: reset, forceStart: forceStart,
-      isOpen: isOpen, params: P };
+      forceEnd: forceEnd, isOpen: isOpen, params: P };
   }
 
   return { createGate: createGate, DEFAULTS: DEFAULTS, percentile: percentile };

@@ -66,11 +66,15 @@ const FRAME_S = 0.02;            // one mic frame = 20 ms = 640 bytes
 const PREROLL_FRAMES = 8;        // 160 ms kept before the gate opens
 const JITTER_S = 0.22;           // playback buffer at the start of a turn
 const MIN_CHUNK_S = 0.06;        // do not schedule pieces smaller than this
+const TURN_MAX_S = 15;           // a turn can never stay open longer than this
+const QUIET_FORCE_S = 2;         // this much near silence forces the turn end
+const QUIET_LEVEL = 0.012;       // clearly quieter than any speech
 
 /* ================= speech gate (echo aware) ================= */
 const gate = SahayakVad.createGate({ endHoldS: 0.55, bargeConfirmS: 0.30 });
 let preroll = [];
 let framesSeen = 0, framesSent = 0, dbgTimer = 0, lastOpen = false;
+let openS = 0, quietS = 0;       // watchdog: how long the turn has been open
 
 /* ================= websocket ================= */
 let reconnectTimer = 0, wsConnecting = false;
@@ -245,17 +249,31 @@ function onFrame(data) {
     for (const f of preroll) sendAudio(f);
     sendActivity("start");
     turnDone = false;
-    if (!cutModel("interrupted")) pendingAttach = [];
+    hidePartialModel();
     setState("listening");
+    openS = 0;
+    quietS = 0;
   }
-  if (ev.ended) {
+  // safety net: a turn must never stay open forever. If the device playing
+  // the demo audio keeps a small hum near the mic (just above the hold gate),
+  // the normal 0.55 s silence rule never fires and Sahayak waits forever.
+  if (ev.open) {
+    openS += FRAME_S;
+    quietS = rms < QUIET_LEVEL ? quietS + FRAME_S : 0;
+  }
+  let ended = ev.ended;
+  if (ev.open && (openS >= TURN_MAX_S || quietS >= QUIET_FORCE_S) && gate.forceEnd()) {
+    ended = true;
+    ev.open = false;
+  }
+  if (ended) {
     dropTurn = false;                 // the technician's turn is complete
     turnDone = false;
   }
   preroll.push(data.pcm);
   if (preroll.length > PREROLL_FRAMES) preroll.shift();
   if (ev.open) sendAudio(data.pcm);
-  if (ev.ended) {
+  if (ended) {
     sendActivity("end");
     setState("thinking");
   }
@@ -277,7 +295,8 @@ function onFrame(data) {
       dbg.textContent =
         `${micMode} ${captureCtx.sampleRate}Hz · ambient ${g.ambient.toFixed(4)} · ` +
         `barge gate ${g.bargeGate.toFixed(3)} · echo ${g.echo.toFixed(3)} · level ${rms.toFixed(4)} · ` +
-        `sent ${framesSeen}/${framesSent}` + (ev.open ? " · SPEAKING" : "");
+        `sent ${framesSeen}/${framesSent}` +
+        (ev.open ? ` · SPEAKING ${openS.toFixed(0)}s` : "");
     }
   }
 }

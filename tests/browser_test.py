@@ -387,6 +387,30 @@ def main():
                  15, "reset line on the dashboard")
         check("the dashboard reset button reports the cleared data", True)
         dash.close()
+
+        # ---------------- F. stuck turn watchdog ----------------
+        print("\nF. a small hum near the mic must not keep the turn open forever")
+        wait_for(page, "micOn === true && sessionReady === true", 20, "mic and session back")
+        page.evaluate("stopAll(); turnDone = true; window.__muteRealMic = true; gate.reset();")
+        time.sleep(0.3)   # a quiet room, like the technician's phone before a question
+        page.evaluate("""(() => {
+          let n = 0;
+          window.__stuck = setInterval(() => {
+            // 0.3 s of speech opens the turn, then a hum at 0.008: above the
+            // hold gate (0.006) but clearly not speech. The old gate stayed
+            // open forever on exactly this; the watchdog must close it.
+            const rms = n++ < 15 ? 0.05 : 0.008;
+            onFrame({ pcm: new Int16Array(320).buffer, rms: rms });
+          }, 20);
+        })()""")
+        wait_for(page, "uiState === 'listening'", 10, "the turn opened")
+        t0 = time.time()
+        wait_for(page, "uiState === 'thinking'", 12, "the watchdog closed the turn")
+        took = time.time() - t0
+        page.evaluate("clearInterval(window.__stuck); window.__muteRealMic = false;")
+        check("a small hum cannot keep the turn open", took < 5, f"closed {took:.1f}s after the hum began")
+        wait_for(page, "turnDone === true || uiState === 'ready'", 45, "session calm again")
+        check("no page errors after the watchdog", not errors, str(errors)[:200])
         browser.close()
 
     print("\n=== summary ===")
