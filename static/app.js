@@ -73,17 +73,21 @@ let preroll = [];
 let framesSeen = 0, framesSent = 0, dbgTimer = 0, lastOpen = false;
 
 /* ================= websocket ================= */
+let reconnectTimer = 0, wsConnecting = false;
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
+  wsConnecting = true;
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
+    wsConnecting = false;
     wsReady = true; dot.className = "dot on"; wsRetryDelay = 2000;
     if (warnedDead) sysmsg("connection restored");
     warnedDead = false;
     setState(sessionReady ? "micoff" : "boot");
   };
   ws.onclose = () => {
+    wsConnecting = false;
     wsReady = false; dot.className = "dot off";
     sessionReady = false;
     btnMic.disabled = true;
@@ -91,8 +95,10 @@ function connectWS() {
     btnStop.disabled = true;
     if (micOn) stopMic();
     stopAll();
-    setState("boot", "connection dropped, mobile networks do this. Reconnecting");
-    setTimeout(connectWS, wsRetryDelay);
+    setState("boot", document.visibilityState === "hidden"
+      ? "voice session paused, it reopens when you come back to this page"
+      : "connection dropped, mobile networks do this. Reconnecting");
+    scheduleReconnect();
     wsRetryDelay = Math.min(wsRetryDelay * 2, 15000);
   };
   ws.onerror = () => {};
@@ -103,6 +109,21 @@ function connectWS() {
     } catch (err) { sysmsg("client error: " + err.message, true); console.error(err); }
   };
 }
+
+/* A tab that is in the background (phone locked, another app open) must not
+ * open a new voice session again and again: it reconnects only when the page
+ * is shown again. */
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  if (document.visibilityState === "hidden") return;
+  reconnectTimer = setTimeout(() => { reconnectTimer = 0; connectWS(); }, wsRetryDelay);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && ws && !wsReady && !wsConnecting && !reconnectTimer) {
+    connectWS();
+  }
+});
 
 function send(obj) {
   if (wsReady) {

@@ -254,6 +254,31 @@ tr.low td.qty { color: var(--red); font-weight: 700; }
 .t-kb_entry { color: var(--green); } .t-session_started { color: var(--blue); }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 
+/* event feed grouped per session: a block with a header, turns indented below */
+#feed-events { max-height: 560px; }
+.sess { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 8px; background: #141822; overflow: hidden; }
+.sess-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 9px; cursor: pointer; user-select: none; }
+.sess-head:hover { background: #1b2030; }
+.caret { width: 0; height: 0; border-left: 5px solid var(--muted); border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent; flex: 0 0 auto; transition: transform 0.15s; }
+.sess.open .caret { transform: rotate(90deg); }
+.sess .dot { flex: 0 0 auto; }
+.dot.done { background: #5f6368; }
+.sess-id { font-weight: 700; color: var(--blue); font-size: 12px; }
+.sess.system .sess-id { color: var(--amber); }
+.sess-meta { color: var(--muted); font-size: 11px; margin-left: auto; text-align: right; }
+.sess-body { display: none; padding: 2px 9px 8px 12px; border-top: 1px solid #232838; }
+.sess.open .sess-body { display: block; }
+.sess-body .ev.sys { color: var(--muted); }
+.turn { border-left: 2px solid #2e5f8f; margin: 7px 0 2px; padding-left: 8px; }
+.turn .ev.q { color: #9ecbff; font-weight: 600; }
+.turn .ev.q.echo { color: var(--amber); }
+.turn .ev.sub { padding-left: 22px; position: relative; }
+.turn .ev.sub::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px dotted #3a4152; }
+.quietline { color: var(--muted); font-size: 11.5px; padding: 6px 9px; margin: 0 0 8px; border: 1px dashed #3a4152;
+  border-radius: 10px; cursor: pointer; user-select: none; }
+.quietline:hover { color: var(--text); }
+
 /* ---------- echo warning and interrupt button ---------- */
 #echo-hint {
   display: none; margin-top: 8px; padding: 7px 10px; border-radius: 8px;

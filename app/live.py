@@ -292,6 +292,7 @@ class LiveAgent:
             turns=types.Content(role="user", parts=[types.Part(text=text)]),
             turn_complete=True)
         self.guard.note_user_turn(text)
+        bus.emit("user_said", {"text": text, "typed": True}, session=self.session_id)
         self.turn_end_ts = time.time()
         self._awaiting_first_audio = True
         return True
