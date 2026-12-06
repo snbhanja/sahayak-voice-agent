@@ -111,7 +111,7 @@ Tip: use earbuds on a phone. Google's own advice for Live API testing.
 .venv/bin/python tests/test_server.py     # guard, echo check, search (no network)
 node tests/vad_test.js                    # speech gate, 300 randomized echo runs
 .venv/bin/python scripts/e2e_test.py      # spoken scenarios against the real model
-python3 tests/browser_test.py             # headless Chrome, fake mic, echo, barge-in, chat layout, confirm button
+python3 tests/browser_test.py             # headless Chrome, fake mic, echo, barge-in, chat layout, confirm button, reset
 ```
 
 ## Deploy
@@ -137,6 +137,10 @@ gcloud run deploy sahayak --source . --region asia-south1 \
 
 ## Notes
 
+- **Reset demo data**: the button at the bottom of the voice page, or top right
+  of the dashboard, or `POST /api/reset`. It clears all work orders, faults,
+  escalations, saved notes, events and counters, and puts stock back to the
+  starting values. Every open screen restarts its chat.
 - The mock CMMS is SQLite in `data/`. Swap the functions in app/cmms.py for
   real CMMS or ERP calls to go to production. The tool contract stays the same.
 - Token usage per session is tracked from the Live API usage metadata and

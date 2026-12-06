@@ -89,6 +89,46 @@ check("SOP-402 finds the hydraulic SOP",
 vocab = rag.vocabulary_terms()
 check("vocabulary holds the corpus ids", "E-217" in vocab and "BELT-T280" in vocab, f"{len(vocab)} terms")
 
+# ---------- reset (temporary database: the real one is not touched) ----------
+print("\nreset: back to a clean demo")
+import tempfile
+from app import cmms, config, state
+
+with tempfile.TemporaryDirectory() as tmp:
+    keep = (config.DATA_DIR, config.DB_PATH, config.CORPUS_DIR)
+    config.DATA_DIR = Path(tmp)
+    config.DB_PATH = Path(tmp) / "t.db"
+    config.CORPUS_DIR = Path(tmp) / "corpus"
+    config.CORPUS_DIR.mkdir()
+    real_reload = rag.reload
+    rag.reload = lambda: None            # keep the real knowledge base loaded
+    try:
+        cmms.init_db()
+        cmms.create_work_order("Line 3", "BELT-T280", "belt tension", "high")
+        cmms.log_fault("Line 3", "E-217", "belt tension out of range", "high")
+        cmms.escalate("no spare motor", "Line 3")
+        cmms.save_kb("Belt tension trick", "loosen, align, retorque")
+        state.stats.record_barge_in()
+        state.bus.emit("user_said", {"text": "hello"})
+        removed = cmms.reset()
+        st = cmms.get_state()
+        clean = (not st["work_orders"] and not st["faults"] and not st["escalations"]
+                 and not st["kb_entries"] and len(st["inventory"]) == 6
+                 and any(i["part_id"] == "MOTOR-5HP" and i["qty"] == 0 for i in st["inventory"]))
+        check("reset empties work orders, faults, escalations and notes, and restores stock",
+              clean and removed == {"work_orders": 1, "faults": 1, "escalations": 1, "kb_entries": 1},
+              f"removed={removed}")
+        check("reset removes the saved knowledge files", not list(config.CORPUS_DIR.glob("*.md")))
+        check("work order numbers start again at WO-4821",
+              cmms.create_work_order("Line 3", "", "again", "normal")["work_order_id"] == "WO-4821")
+        state.stats.reset()
+        state.bus.clear()
+        check("counters and the event feed start again",
+              state.stats.barge_ins == 0 and state.bus.recent() == [])
+    finally:
+        rag.reload = real_reload
+        config.DATA_DIR, config.DB_PATH, config.CORPUS_DIR = keep
+
 print("\n=== summary ===")
 for name, ok in results:
     if not ok:

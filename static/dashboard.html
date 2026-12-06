@@ -7,9 +7,14 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="dash">
-<h1>SAHAYAK · OPS DASHBOARD</h1>
-<div class="sub" id="sub">mock CMMS, live actions, latency and MTTR</div>
 <link rel="icon" href="data:,">
+<div class="topbar">
+  <div>
+    <h1>SAHAYAK · OPS DASHBOARD</h1>
+    <div class="sub" id="sub">mock CMMS, live actions, latency and MTTR</div>
+  </div>
+  <button id="btn-reset" class="btn" type="button">Reset demo data</button>
+</div>
 
 <div class="cards">
   <div class="card"><div class="k">last voice response</div><div class="v" id="c-lat">–</div></div>
@@ -60,6 +65,6 @@
   </div>
 </div>
 
-<script src="/static/dashboard.js"></script>
+<script src="/static/dashboard.js?v=8"></script>
 </body>
 </html>

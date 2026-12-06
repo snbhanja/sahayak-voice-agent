@@ -10,6 +10,16 @@ from .state import bus
 
 _LOCK = threading.Lock()
 
+# starting stock for the demo
+SEED_INVENTORY = [
+    ("BELT-T280", "T280 conveyor belt (Line 3 drive)", 3, "Store B, Rack 2", 2),
+    ("VALVE-P16", "P16 hydraulic relief valve", 1, "Store B, Rack 3", 2),
+    ("SENSOR-PT12", "PT12 pressure/temperature sensor", 6, "Store C, Rack 1", 3),
+    ("MOTOR-5HP", "5HP induction motor (spare)", 0, "Store B, Rack 9", 1),
+    ("FILTER-A22", "A22 air filter element", 8, "Store A, Rack 4", 4),
+    ("COUPLING-L3", "Flexible coupling for Line 3 drive", 2, "Store C, Rack 5", 1),
+]
+
 
 def _connect():
     conn = sqlite3.connect(config.DB_PATH, check_same_thread=False)
@@ -41,17 +51,26 @@ def init_db():
         )
         have = conn.execute("SELECT COUNT(*) c FROM inventory").fetchone()["c"]
         if not have:
-            conn.executemany(
-                "INSERT INTO inventory VALUES (?,?,?,?,?)",
-                [
-                    ("BELT-T280", "T280 conveyor belt (Line 3 drive)", 3, "Store B, Rack 2", 2),
-                    ("VALVE-P16", "P16 hydraulic relief valve", 1, "Store B, Rack 3", 2),
-                    ("SENSOR-PT12", "PT12 pressure/temperature sensor", 6, "Store C, Rack 1", 3),
-                    ("MOTOR-5HP", "5HP induction motor (spare)", 0, "Store B, Rack 9", 1),
-                    ("FILTER-A22", "A22 air filter element", 8, "Store A, Rack 4", 4),
-                    ("COUPLING-L3", "Flexible coupling for Line 3 drive", 2, "Store C, Rack 5", 1),
-                ],
-            )
+            conn.executemany("INSERT INTO inventory VALUES (?,?,?,?,?)", SEED_INVENTORY)
+
+
+def reset():
+    """Back to a clean demo: no faults, work orders, escalations or captured
+    knowledge, and stock at its starting values."""
+    conn = _connect()
+    removed = {}
+    with conn, _LOCK:
+        for table in ("work_orders", "faults", "escalations", "kb_entries"):
+            removed[table] = conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
+            conn.execute(f"DELETE FROM {table}")
+        conn.execute("DELETE FROM inventory")
+        conn.executemany("INSERT INTO inventory VALUES (?,?,?,?,?)", SEED_INVENTORY)
+    # the knowledge files written by save_kb go too
+    for path in Path(config.CORPUS_DIR).glob("kb-*.md"):
+        path.unlink(missing_ok=True)
+    from . import rag
+    rag.reload()
+    return removed
 
 
 def _next_id(conn, table, prefix, start):

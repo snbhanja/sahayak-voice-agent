@@ -11,6 +11,8 @@ below was rehearsed against the real model on 2026-12-05 and passed.
 - Close all other tabs of the app. Keep the screen on.
 - Screen layout: voice page on the left, `/dashboard` on the right. Keep the
   top right numbers visible (answer time, median, interrupts).
+- Press **Reset demo data** first (bottom of the voice page, or top right of
+  the dashboard), so the recording starts with a clean dashboard.
 - Press **Start mic** and wait for "Ready".
 - Optional: press **Noise** to add plant noise. It shows the agent working in
   noise.

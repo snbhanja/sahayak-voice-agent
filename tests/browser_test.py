@@ -353,6 +353,40 @@ def main():
         check("tapping Yes sends your yes as a line on your side", after["said"] == "Haan, confirm karo", after["said"])
         check("the work order is created and marked done after your yes",
               "WO-" in after["text"] and after["buttonsGone"], after["text"][:90])
+
+        # ---------------- E. reset ----------------
+        print("\nE. reset: clean demo data again from the buttons")
+        page.on("dialog", lambda d: d.accept())
+        page.click("#btn-reset")
+        wait_for(page, "document.querySelectorAll('#feed .msg').length === 1 && !!document.querySelector('.bubble.model.hello')",
+                 15, "chat restarted")
+        hud = page.evaluate("({ barge: document.getElementById('hud-barge').textContent, lat: document.getElementById('hud-lat').textContent })")
+        check("the reset button on the voice screen starts the chat again",
+              hud["barge"] == "0" and hud["lat"] == "...", str(hud))
+        clean = json.loads(urllib.request.urlopen(URL + "/api/state?events=50", timeout=10).read())
+        # the reset itself and the knowledge base reload may be in the feed, nothing else
+        types = [e["type"] for e in clean["events"]]
+        check("work orders, faults, escalations and events are cleared",
+              not clean["cmms"]["work_orders"] and not clean["cmms"]["faults"]
+              and not clean["cmms"]["escalations"] and "reset" in types
+              and all(t in ("reset", "rag_mode", "corpus_loaded") for t in types),
+              f"{len(types)} events {types}, {clean['stats']['barge_ins']} interrupts")
+        check("stock is back at its starting values",
+              [i["qty"] for i in clean["cmms"]["inventory"]] == [3, 2, 8, 0, 6, 1],
+              str([i["qty"] for i in clean["cmms"]["inventory"]]))
+        check("no page errors after the reset", not errors, str(errors)[:200])
+
+        dash = browser.new_page(viewport={"width": 1440, "height": 1000})
+        dash.on("dialog", lambda d: d.accept())
+        dash.goto(URL + "/dashboard")
+        wait_for(dash, "document.getElementById('c-open').textContent === '0'", 15, "dashboard is clean")
+        check("the dashboard has a reset button and shows the clean state",
+              dash.evaluate("!!document.getElementById('btn-reset') && document.getElementById('c-faults').textContent === '0'"))
+        dash.click("#btn-reset")
+        wait_for(dash, "document.getElementById('feed-events').textContent.includes('demo data cleared')",
+                 15, "reset line on the dashboard")
+        check("the dashboard reset button reports the cleared data", True)
+        dash.close()
         browser.close()
 
     print("\n=== summary ===")

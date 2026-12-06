@@ -825,6 +825,29 @@ function removeChips() {
   if (c) c.remove();
 }
 
+/* Demo data was cleared (from this screen or another one): start the chat
+ * again with her welcome line and the numbers at zero. The voice session
+ * itself stays open. */
+let lastResetAt = 0;
+function applyReset() {
+  lastResetAt = Date.now();
+  latencies.length = 0;
+  for (const id of ["hud-lat", "hud-p50"]) {
+    const el = document.getElementById(id);
+    el.textContent = "...";
+    el.className = "hud-val";
+  }
+  document.getElementById("hud-barge").textContent = "0";
+  hideTyping();
+  hidePartialModel();
+  if (partialUser) { dropRow(partialUser); partialUser = null; }
+  feed.innerHTML = "";
+  lastSide = ""; lastModelStack = null; pendingAttach = [];
+  greeted = true;
+  greet();
+  sysmsg("demo data cleared: work orders, faults, events and counters");
+}
+
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 function showEchoHint() {
@@ -944,6 +967,9 @@ function handleMsg(m) {
         if (micOn) setState("ready", "ready for your next question");
       }
       break;
+    case "reset":
+      if (Date.now() - lastResetAt >= 1500) applyReset();   // another screen asked for it
+      break;
     case "go_away":
       break;   // the server reconnects by itself and restores the session
     case "session_closed":
@@ -1002,6 +1028,16 @@ function submitText(value) {
 textForm.onsubmit = (e) => {
   e.preventDefault();
   if (submitText(textInput.value)) textInput.value = "";
+};
+document.getElementById("btn-reset").onclick = async () => {
+  if (!confirm("Clear all work orders, faults, escalations, events and counters? Every open screen is cleared too.")) return;
+  try {
+    const r = await fetch("/api/reset", { method: "POST" });
+    if (r.ok) { if (Date.now() - lastResetAt >= 1500) applyReset(); }
+    else sysmsg("reset failed, try again", true);
+  } catch (e) {
+    sysmsg("reset failed: " + e.message, true);
+  }
 };
 setInterval(() => send({ type: "ping" }), 10000);
 window.onerror = (msg) => sysmsg("page error: " + msg, true);

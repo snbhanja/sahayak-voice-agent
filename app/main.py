@@ -28,6 +28,9 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 # the server holds zombie Gemini sessions open forever)
 WS_IDLE_TIMEOUT_S = 30
 
+# live sessions by id, so a reset can reach every open voice screen
+AGENTS: dict[str, LiveAgent] = {}
+
 
 @asynccontextmanager
 async def lifespan(app):
@@ -78,6 +81,19 @@ async def api_ack(esc_id: str):
     return JSONResponse(cmms.resolve_escalation(esc_id))
 
 
+@app.post("/api/reset")
+async def api_reset():
+    """Back to a clean demo: empty mock CMMS, zero counters, empty event feed.
+    Every open voice screen clears its chat and its numbers too."""
+    removed = cmms.reset()
+    stats.reset()
+    bus.clear()
+    bus.emit("reset", removed)
+    for agent in list(AGENTS.values()):
+        agent.out_q.put_nowait({"type": "reset", "payload": removed})
+    return JSONResponse({"ok": True, "removed": removed, "stats": stats.as_dict()})
+
+
 @app.get("/api/health")
 async def health():
     return {"ok": True}
@@ -116,6 +132,8 @@ async def voice_ws(ws: WebSocket):
         except Exception:
             pass
         return
+
+    AGENTS[session_id] = agent
 
     async def pump_out():
         """Push agent events (audio, transcripts, tool calls) to the browser."""
@@ -187,6 +205,7 @@ async def voice_ws(ws: WebSocket):
                                         "location": config.VERTEX_LOCATION,
                                         "session": session_id}}):
         await agent.close()  # browser gone during connect, no leak
+        AGENTS.pop(session_id, None)
         return
 
     pump_task = asyncio.create_task(pump_out())
@@ -208,6 +227,7 @@ async def voice_ws(ws: WebSocket):
         bus.emit("session_ended", {"tokens": agent.usage["total"],
                                    "reconnects": agent.reconnects},
                  session=session_id)
+        AGENTS.pop(session_id, None)
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

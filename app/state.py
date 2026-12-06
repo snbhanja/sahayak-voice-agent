@@ -27,6 +27,17 @@ class Stats:
     def add_tokens(self, n: int):
         self.tokens_total += max(0, int(n or 0))
 
+    def reset(self):
+        """Demo data was cleared: start the counters again."""
+        self.first_audio_ms.clear()
+        self.tool_ms.clear()
+        self.barge_ins = 0
+        self.sessions_started = 0
+        self.tokens_total = 0
+        self.writes_held = 0
+        self.echoes = 0
+        self.reconnects = 0
+
     def as_dict(self):
         def med(d):
             if not d:
@@ -61,6 +72,9 @@ class EventBus:
 
     def recent(self, n: int = 60):
         return list(self.events)[-n:]
+
+    def clear(self):
+        self.events.clear()
 
 
 bus = EventBus()

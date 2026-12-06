@@ -96,6 +96,8 @@ async function tick() {
     else if (e.type === "escalation") detail = (p.result || p).escalation_id || "";
     else if (e.type === "kb_entry") detail = (p.result || p).title || "";
     else if (e.type === "session_started") detail = "model " + (p.model || "");
+    else if (e.type === "reset") detail = "demo data cleared: " +
+      Object.entries(p).map(([k, v]) => `${v} ${k}`).join(", ");
     else if (e.type === "corpus_loaded") detail = `${p.chunks} chunks in ${p.files} files`;
     else if (e.type === "rag_mode") detail = `mode ${p.mode}` + (p.model ? " (" + p.model + ")" : "");
     return `<div class="ev"><span class="t">${fmtT(e.ts)}</span>
@@ -116,6 +118,12 @@ async function resolveWO(id) {
   await fetch(`/api/work_orders/${id}/resolve`, { method: "POST" });
   tick();
 }
+
+document.getElementById("btn-reset").onclick = async () => {
+  if (!confirm("Clear all work orders, faults, escalations, events and counters? Every open screen is cleared too.")) return;
+  await fetch("/api/reset", { method: "POST" });
+  tick();
+};
 
 setInterval(tick, 1000);
 tick();
