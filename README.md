@@ -116,7 +116,10 @@ python3 tests/browser_test.py             # headless Chrome, fake mic, echo, bar
 
 ## Deploy
 
-See deploy_cloudrun.md. The short version, run in Cloud Shell:
+New to this Google Cloud project? [gcp-setup.md](gcp-setup.md) has every step
+from zero: project, billing, APIs, service account and keys, with comments.
+
+See deploy_cloudrun.md for the Cloud Run deploy. The short version, run in Cloud Shell:
 
 ```bash
 gcloud run deploy sahayak --source . --region asia-south1 \

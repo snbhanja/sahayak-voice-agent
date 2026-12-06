@@ -2,19 +2,18 @@
 
 Everything runs in **Google Cloud Shell**, so nothing on your laptop is touched.
 Cloud Shell already has the gcloud tool and is signed in with your hackathon
-Google account.
+Google account. New project, billing and APIs are documented in
+[gcp-setup.md](gcp-setup.md).
 
 ## 0. Get the code into Cloud Shell
 
-After the repo is on GitHub:
-
 ```bash
-git clone https://github.com/YOUR-USER-NAME/sahayak.git
-cd sahayak
+git clone https://github.com/snbhanja/sahayak-voice-agent.git
+cd sahayak-voice-agent
 ```
 
-No GitHub yet? In Cloud Shell click the three-dot menu, choose **Upload**, pick
-the project folder, then `cd sahayak`.
+No GitHub access from Cloud Shell? Click the three-dot menu, choose
+**Upload**, pick the project folder, then `cd sahayak-voice-agent`.
 
 ## 1. Select the project and enable the APIs (one time)
 
@@ -76,6 +75,9 @@ gcloud run deploy sahayak --source . --region asia-south1   # settings are remem
 ```
 
 ## Notes
+
+- The project, billing, APIs and service account setup are in
+  [gcp-setup.md](gcp-setup.md).
 
 - No API key and no service account key are used on Cloud Run. The `.env` file
   and the key file are never uploaded (see `.gcloudignore`).
