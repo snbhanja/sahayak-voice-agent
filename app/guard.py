@@ -27,16 +27,25 @@ KEY_FIELDS = {
 }
 
 # Clear yes words in Hinglish, Hindi, English and Tamil (script and roman).
+# Devanagari is separate: the lookarounds in _YES only guard a-z, and the
+# Hindi recognizer writes short answers like "हाँ।" in Devanagari script.
 _YES = re.compile(
-    r"(?i)(?<![a-z])(haan|han|yes|yeah|yep|yup|ok|okay|theek|thik|confirm(?:ed)?|"
+    r"(?i)(?<![a-z])(haan|han|haanji|hanji|yes|yeah|yep|yup|ok|okay|theek|thik|confirm(?:ed)?|"
     r"karo|kardo|kar\s*do|karna\s*hai|kar\s*dijiye|bana\s*do|banao|bana\s*dijiye|"
     r"go\s*ahead|do\s*it|proceed|correct|sahi|bilkul|pakka|sure|"
     r"aama|aamaa|sari|ஆமா|சரி|ஓகே)(?![a-z])"
 )
+_YES_DE = re.compile(
+    r"(हाँ|हां|जी\s*हाँ|जी\s*हां|ठीक|थीक|ओके|करो|कर\s*दो|कर\s*दीजिए|कर\s*दें|"
+    r"बना\s*दो|बना\s*दीजिए|बना\s*दें|लगा\s*दो|लिख\s*दो|भर\s*दो|सही|बिल्कुल|पक्का)"
+)
 # Refusal words. A refusal always wins over a yes in the same sentence.
 _NO = re.compile(
-    r"(?i)(?<![a-z])(nahi|nahin|nahee|mat|no|cancel|rukko|ruko|stop|abort|"
+    r"(?i)(?<![a-z])(nahi|nahin|nahee|mat|no|cancel|rukko|ruko|ruk\s*jao|stop|abort|"
     r"rehne\s*do|vendam|illai|வேண்டாம்|இல்ல)(?![a-z])"
+)
+_NO_DE = re.compile(
+    r"(नहीं|नही|मत\s|मत$|रुको|रुकिए|रुक\s*जाओ|रुकिए|रहने\s*दो|रहने\s*दीजिए|रद्द|कैंसल|कैंसिल|वेण्डाम्|வேண்டாம்|இல்ல)"
 )
 
 
@@ -48,13 +57,13 @@ def says_yes(text: str) -> bool:
     """True when the technician's words contain a clear yes and no refusal."""
     if not text:
         return False
-    if _NO.search(text):
+    if _NO.search(text) or _NO_DE.search(text):
         return False
-    return bool(_YES.search(text))
+    return bool(_YES.search(text) or _YES_DE.search(text))
 
 
 def says_no(text: str) -> bool:
-    return bool(text) and bool(_NO.search(text))
+    return bool(text) and bool(_NO.search(text) or _NO_DE.search(text))
 
 
 class ActionGuard:

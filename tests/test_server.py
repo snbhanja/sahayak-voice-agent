@@ -67,6 +67,30 @@ g.note_user_turn("Log fault hi karna hai Line 3 par E-217, haan", ts=time.time()
 v = g.approve("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
 check("yes inside the same turn as the proposal", v is None and g.pending is None)
 
+# Devanagari (the Hindi recognizer writes short answers in Hindi script)
+g = G.ActionGuard()
+g.propose("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
+g.note_user_turn("हाँ।", ts=time.time())
+v = g.approve("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
+check("Devanagari haan with danda approves the write", v is None, v or "")
+
+g = G.ActionGuard()
+g.propose("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
+g.note_user_turn("जी हाँ, कर दो", ts=time.time())
+v = g.approve("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
+check("Devanagari ji haan kar do approves", v is None, v or "")
+
+g = G.ActionGuard()
+g.propose("log_fault", {"machine_id": "Line 3", "error_code": "E-217"})
+g.note_user_turn("नहीं, रहने दो", ts=time.time())
+check("Devanagari refusal cancels the proposal", g.pending is None)
+
+g = G.ActionGuard()
+g.propose("create_work_order", {"machine_id": "Line 3", "issue": "belt", "part_id": ""})
+g.note_user_turn("work order बना दो", ts=time.time())
+v = g.approve("create_work_order", {"machine_id": "Line 3", "issue": "belt", "part_id": ""})
+check("bana do in Devanagari is a yes, not read as a no", v is None, v or "")
+
 # ---------- echo check ----------
 print("\necho: Sahayak's own words heard by the mic")
 a = LiveAgent("t")

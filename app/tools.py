@@ -133,7 +133,13 @@ def _none(message, **data):
 
 
 def _held(message, **data):
-    return {"status": "confirmation_required", "retryable": True, "message": message, **data}
+    # the model must never read this as a success
+    return {"status": "confirmation_required", "retryable": True,
+            "message": f"NOT DONE: nothing was written yet. {message} "
+                       "Do not tell the technician it is done. Ask for a clear "
+                       "yes (haan, हाँ, yes, sahi, theek), then call this exact "
+                       "action again with the same details.",
+            **data}
 
 
 async def execute(name: str, args: dict, session_id: str = "", guard=None) -> dict:
